@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HERO - model gallery</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0710; overflow: hidden; font-family: system-ui, sans-serif; }
+      canvas { display: block; }
+      #hud { position: fixed; left: 12px; bottom: 10px; color: #c9b8e0; font-size: 13px; opacity: 0.8; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="hud">drag: orbit / wheel: zoom / left-right arrows: focus model / 0: show all</div>
+    <script type="module" src="/src/render/models/gallery.ts"></script>
+  </body>
+</html>

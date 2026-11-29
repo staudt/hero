@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HERO HUD preview</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a10; }
+      body {
+        background:
+          radial-gradient(ellipse at 30% 30%, #2b3a55 0%, transparent 55%),
+          radial-gradient(ellipse at 75% 70%, #3a2540 0%, transparent 60%),
+          linear-gradient(180deg, #1a1826 0%, #08070c 100%);
+      }
+      #hud-root { position: fixed; inset: 0; }
+      #qa {
+        position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%);
+        z-index: 100; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+        font: 12px system-ui, sans-serif;
+      }
+      #qa button { font: inherit; padding: 4px 10px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div id="hud-root"></div>
+    <div id="qa"></div>
+    <script type="module" src="/src/ui/hud-preview.ts"></script>
+  </body>
+</html>

@@ -44,6 +44,11 @@ export function installTestApi(game: Game) {
       game.step(1 / T.simHz);
       return api.getState();
     },
+    /** Spend crystals to reroll the lift-ride choices. */
+    rerollUpgrade() {
+      const ok = game.rerollUpgrade();
+      return { ok, state: api.getState() };
+    },
     /** Pick upgrade choice i (0..2) on the lift-ride screen. */
     pickUpgrade(i = 0) {
       const c = game.pendingChoices[i];
@@ -99,12 +104,14 @@ export function installTestApi(game: Game) {
           rpm: +p.rpm.toFixed(3),
           weapon: p.weapon,
           dynamite: p.dynamite,
+          crystals: p.crystals,
           yaw: p.yaw,
           pitch: p.pitch,
         },
         threat: { value: +w.director.threat.toFixed(2), level: w.director.level, progress: +w.director.progress.toFixed(3) },
         enemies: w.enemies.map((e) => ({ id: e.id, kind: e.kind, pos: plain(e.pos), hp: e.hp, state: e.state })),
         dynamites: w.dynamites.map((d) => ({ id: d.id, pos: plain(d.pos), fuse: +d.fuse.toFixed(2) })),
+        drops: w.drops.map((d) => ({ id: d.id, kind: d.kind, pos: plain(d.pos), resting: d.resting })),
         cages: w.cages.map((c) => ({ pos: plain(c.pos), freed: c.freed })),
         pickups: w.pickups.filter((k) => !k.taken).map((k) => plain(k.pos)),
         lift: plain(w.lift),

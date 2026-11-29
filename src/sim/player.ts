@@ -31,6 +31,8 @@ export class Player {
   /** Shockwave cooldown remaining (s). */
   altCd = 0;
   dynamite: number = T.dynamiteStart;
+  /** Run currency: dropped by creatures, spent at the lift to reroll upgrades. */
+  crystals = 0;
   throwHeldPrev = false;
   aimingThrow = false;
   firingFx = 0;

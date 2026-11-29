@@ -12,6 +12,7 @@ import type { Enemy, EnemyCtx, EnemyKind } from './enemies/types';
 import { Player, updatePlayer } from './player';
 import { biomeFor, computeMods, type Biome, type Carry, type Mods } from './run';
 import { updateDynamites, updateWeapons, type Dynamite } from './weapons';
+import { rollDrops, updateDrops, type Drop } from './drops';
 
 export type Status = 'playing' | 'won' | 'lost';
 
@@ -52,6 +53,7 @@ export class World {
   player = new Player();
   enemies: Enemy[] = [];
   dynamites: Dynamite[] = [];
+  drops: Drop[] = [];
   cages: Cage[];
   pickups: Pickup[];
   lift: Vector3;
@@ -86,6 +88,7 @@ export class World {
       pl.hp = Math.min(pl.maxHp, c.hp + (pl.maxHp - c.hp) * 0.5);
       pl.lives = c.lives;
       pl.dynamite = Math.max(c.dynamite, this.mods.dynamitePerLayer);
+      pl.crystals = c.crystals;
       this.director.threat = c.threat;
       this.director.level = c.threatLevel;
     }
@@ -113,7 +116,10 @@ export class World {
   }
 
   emit(ev: GameEvent) {
-    if (ev.type === 'enemyDie') this.stats.kills++;
+    if (ev.type === 'enemyDie') {
+      this.stats.kills++;
+      rollDrops(this, ev.kind as EnemyKind, ev.pos);
+    }
     if (ev.type === 'shot') this.stats.shots++;
     this.events.push(ev);
   }
@@ -147,6 +153,7 @@ export class World {
     updatePlayer(this, input, dt);
     updateWeapons(this, input, dt);
     updateDynamites(this, dt);
+    updateDrops(this, dt);
 
     for (const e of this.enemies) if (e.alive) e.update(ctx);
     this.enemies = this.enemies.filter((e) => e.alive);
@@ -187,7 +194,7 @@ export class World {
       if (p.pos.distanceTo(k.pos) < T.pickupRadius + 0.5) {
         k.taken = true;
         p.dynamite = Math.min(9, p.dynamite + 1);
-        this.emit({ type: 'pickup', kind: 'dynamite', pos: v(k.pos) });
+        this.emit({ type: 'pickup', kind: 'dynamite', pos: v(k.pos), amount: 1 });
       }
     }
     if (this.allFreed) {
@@ -307,6 +314,7 @@ export class World {
       hp: p.hp,
       lives: p.lives,
       dynamite: p.dynamite,
+      crystals: p.crystals,
       threat: this.director.threat,
       threatLevel: this.director.level,
     };
@@ -320,7 +328,8 @@ export class World {
       h = Math.imul(h, 16777619);
     };
     const p = this.player;
-    mix(p.pos.x); mix(p.pos.y); mix(p.pos.z); mix(p.hp); mix(p.fireCd); mix(p.dynamite);
+    mix(p.pos.x); mix(p.pos.y); mix(p.pos.z); mix(p.hp); mix(p.fireCd); mix(p.dynamite); mix(p.crystals);
+    for (const d of this.drops) { mix(d.pos.x); mix(d.pos.y); mix(d.pos.z); }
     mix(this.director.threat);
     for (const e of this.enemies) { mix(e.id); mix(e.pos.x); mix(e.pos.y); mix(e.pos.z); mix(e.hp); }
     for (const d of this.dynamites) { mix(d.pos.x); mix(d.pos.y); mix(d.pos.z); }

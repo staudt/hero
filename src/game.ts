@@ -10,7 +10,8 @@ import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import type { HudState, ScreenStats } from './ui/types';
 import { Waypoints, type Waypoint } from './ui/waypoints';
-import { LayerBadge, UpgradeScreen } from './ui/run-ui';
+import { CrystalCounter, LayerBadge, UpgradeScreen } from './ui/run-ui';
+import { Sfx } from './audio/sfx';
 import { Guide } from './guide';
 import { biomeFor, ITEMS, LAYERS, Run, type Carry, type ItemId } from './sim/run';
 import { COOLDOWN_RING_MIN, WEAPONS } from './sim/weapon-defs';
@@ -46,6 +47,8 @@ export class Game {
   private readonly upgrade: UpgradeScreen;
   run!: Run;
   readonly guide: Guide;
+  readonly sfx: Sfx;
+  private readonly crystals: CrystalCounter;
 
   constructor(container: HTMLElement, hudRoot: HTMLElement, opts: GameOptions) {
     this.test = opts.test;
@@ -64,6 +67,12 @@ export class Game {
     this.badge = new LayerBadge(hudRoot);
     this.upgrade = new UpgradeScreen(hudRoot);
     this.guide = new Guide((text, tone) => this.hud.toast(text, tone));
+    this.crystals = new CrystalCounter(hudRoot);
+    this.sfx = new Sfx();
+    // Browsers only allow audio after a user gesture
+    const unlock = () => this.sfx.unlock();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
     this.loop = new FixedLoop(T.simHz, (dt) => this.step(dt), (a, fdt) => this.frame(a, fdt));
     this.newRun(this.seed);
 
@@ -121,6 +130,7 @@ export class Game {
     this.lastStatus = 'playing';
     this.world.drainEvents();
     this.guide.setWorld(this.world);
+    if (index > 0) this.sfx?.ui('layerStart');
     this.hud.toast(`Layer ${index + 1} / ${LAYERS} — ${run.biome.name}: find ${this.world.cages.length} trapped miners (follow the ! markers)`, 'info');
   }
 
@@ -140,6 +150,7 @@ export class Game {
     this.run.pick(id);
     this.loadLayer(this.run.layerIndex + 1, w.carry());
     this.hud.toast(`${ITEMS[id].icon} ${ITEMS[id].name} — ${ITEMS[id].desc}`, 'good');
+    this.sfx.ui('upgrade');
     this.start();
   }
 
@@ -147,11 +158,40 @@ export class Game {
     const run = this.run;
     if (!this.test) document.exitPointerLock?.();
     this.loop.paused = !this.test;
+    this.rerolls = 0;
+    this.showChoices();
+  }
+
+  private rerolls = 0;
+  private frameCount = 0;
+  /** Crystal cost of the next reroll on this lift ride (gets pricier each time). */
+  get rerollCost() {
+    return 10 + 5 * this.rerolls;
+  }
+
+  private showChoices() {
+    const run = this.run;
     const choices = run.rollChoices();
     const nextBiome = biomeFor(run.layerIndex + 1);
-    this.upgrade.show(choices, { layer: run.layerIndex + 1, layers: LAYERS, biome: nextBiome.name }, run.items, (id) =>
-      this.chooseUpgrade(id),
+    this.upgrade.show(
+      choices,
+      { layer: run.layerIndex + 1, layers: LAYERS, biome: nextBiome.name },
+      run.items,
+      (id) => this.chooseUpgrade(id),
+      { cost: this.rerollCost, crystals: this.world.player.crystals, onReroll: () => this.rerollUpgrade() },
     );
+  }
+
+  /** Spend crystals to re-roll the 3 upgrade choices on the lift. Returns false if you can't afford it. */
+  rerollUpgrade(): boolean {
+    const p = this.world.player;
+    if (!this.upgrade.open && this.pendingChoices.length === 0 && !this.test) return false;
+    if (p.crystals < this.rerollCost) return false;
+    p.crystals -= this.rerollCost;
+    this.rerolls++;
+    this.sfx.ui('click');
+    this.showChoices();
+    return true;
   }
 
   start() {
@@ -182,7 +222,12 @@ export class Game {
     const events = this.world.drainEvents();
     this.renderer.onEvents(events);
     this.guide.onEvents(events, this.currentYaw);
+    const listener = { pos: this.world.player.pos, yaw: this.currentYaw };
     for (const ev of events) {
+      this.sfx.onEvent(ev, listener);
+      if (ev.type === 'rescue' && this.world.allFreed) this.sfx.ui('liftUnlocked');
+      if (ev.type === 'status' && ev.status === 'lost') this.sfx.ui('runLost');
+      if (ev.type === 'status' && ev.status === 'won' && this.run.isFinal) this.sfx.ui('runWon');
       switch (ev.type) {
         case 'playerDie':
           if (ev.livesLeft > 0) this.hud.toast(`You went down! ${ev.livesLeft} ${ev.livesLeft === 1 ? 'life' : 'lives'} left`, 'bad');
@@ -224,6 +269,15 @@ export class Game {
     this.fps = this.fps * 0.95 + (1 / Math.max(frameDt, 1e-3)) * 0.05;
     const p = this.world.player;
     if (!this.loop.paused && this.started && this.hud.screen === 'none') this.guide.update(frameDt, this.currentYaw);
+    this.sfx.update(frameDt, {
+      propRpm: p.alive ? p.rpm : 0,
+      paused: this.loop.paused || this.hud.screen !== 'none',
+      litDynamite: this.world.dynamites.map((d) => d.pos),
+      listener: { pos: p.pos, yaw: this.currentYaw },
+    });
+    const scr = this.hud.screen;
+    if ((this.frameCount++ & 31) === 0) this.crystals.anchorTo(document.querySelector('.hud-pips'));
+    this.crystals.update(scr === 'none' || scr === 'paused' || this.upgrade.open, p.crystals);
     this.renderPos.lerpVectors(this.prevPos, p.pos, this.loop.paused ? 1 : alpha);
     if (this.renderPos.distanceToSquared(p.pos) > 25) this.renderPos.copy(p.pos);
     const inp = this.test ? this.testInput : this.input.frame;

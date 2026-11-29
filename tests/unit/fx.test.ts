@@ -16,7 +16,7 @@ const EVENTS: GameEvent[] = [
   { type: 'enemySpawn', id: 2, kind: 'crawler', pos: P, burrow: true },
   { type: 'enemySpawn', id: 3, kind: 'crawler', pos: P, burrow: false },
   { type: 'rescue', index: 0, pos: P },
-  { type: 'pickup', kind: 'dynamite', pos: P },
+  { type: 'pickup', kind: 'dynamite', pos: P, amount: 1 },
   { type: 'playerHurt', amount: 1, from: P },
   { type: 'wave', level: 1, count: 3 },
 ];

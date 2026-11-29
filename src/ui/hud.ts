@@ -473,6 +473,7 @@ export class Hud {
         inner.appendChild(el('div', 'hud-subtitle', 'Descend. Blast. Rescue.'));
         inner.appendChild(button('Click to Descend', 'hud-btn--primary', () => this.handlers.onStart()));
         inner.appendChild(this.buildControls());
+        inner.appendChild(el('div', 'hud-credits', 'Built with Claude by Sansao · Concept by JoaoCEP'));
         break;
       }
       case 'paused': {

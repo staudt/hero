@@ -73,8 +73,14 @@ export class Guide {
     for (const ev of events) {
       switch (ev.type) {
         case 'pickup':
-          this.toast(`+1 Dynamite — you have ${p.dynamite}. Hold Q to aim, release to throw`, 'good');
-          this.sinceProgress = 0;
+          if (ev.kind === 'dynamite') {
+            this.toast(`+1 Dynamite — you have ${p.dynamite}. Hold Q to aim, release to throw`, 'good');
+            this.sinceProgress = 0;
+          } else if (ev.kind === 'crystal') {
+            this.once('crystal', 'Crystal shards! Spend them at the lift to reroll your upgrade choices', 'good');
+          } else if (ev.kind === 'health') {
+            this.once('health', `Health shard: +${ev.amount} HP. Creatures sometimes drop them`, 'good');
+          }
           break;
         case 'rescue': {
           this.sinceProgress = 0;

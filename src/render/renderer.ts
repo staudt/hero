@@ -198,6 +198,7 @@ export class GameRenderer {
     this.enemyModels.clear();
     this.pickupModels.clear();
     this.dynModels.clear();
+    this.dropModels?.clear();
     this.cageModels = [];
   }
 
@@ -330,6 +331,49 @@ export class GameRenderer {
       if (!seen.has(id)) {
         this.levelGroup.remove(g);
         this.dynModels.delete(id);
+      }
+    }
+    this.syncDrops();
+  }
+
+  private dropModels = new Map<number, THREE.Object3D>();
+  private dropGeo = {
+    crystal: new THREE.OctahedronGeometry(0.15, 0).scale(0.8, 1.7, 0.8),
+    health: new THREE.IcosahedronGeometry(0.2, 0),
+  };
+  private dropMat = {
+    crystal: new THREE.MeshStandardMaterial({ color: 0xb46bff, emissive: 0xb46bff, emissiveIntensity: 1.8, flatShading: true, roughness: 0.3 }),
+    health: new THREE.MeshStandardMaterial({ color: 0x4dff88, emissive: 0x2dff6a, emissiveIntensity: 1.5, flatShading: true, roughness: 0.4 }),
+  };
+
+  private syncDrops() {
+    const seen = new Set<number>();
+    const t = this.elapsed;
+    for (const d of this.world.drops) {
+      seen.add(d.id);
+      let m = this.dropModels.get(d.id);
+      if (!m) {
+        if (d.kind === 'dynamite') {
+          m = createDynamite();
+          m.scale.setScalar(0.9);
+        } else {
+          m = new THREE.Mesh(this.dropGeo[d.kind], this.dropMat[d.kind]);
+        }
+        this.levelGroup.add(m);
+        this.dropModels.set(d.id, m);
+      }
+      m.position.copy(d.pos);
+      const phase = d.id * 1.7;
+      if (d.resting) m.position.y += 0.12 + Math.sin(t * 3 + phase) * 0.06;
+      m.rotation.y = t * 2.2 + phase;
+      m.rotation.z = d.kind === 'dynamite' ? 0.5 : 0;
+      // Blink during the last 5 seconds before despawning
+      m.visible = d.age < 35 || Math.floor(t * 8) % 2 === 0;
+    }
+    for (const [id, m] of this.dropModels) {
+      if (!seen.has(id)) {
+        this.levelGroup.remove(m);
+        this.dropModels.delete(id);
       }
     }
   }

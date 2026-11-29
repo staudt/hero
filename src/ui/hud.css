@@ -1084,3 +1084,12 @@
   font-size: 1.4em;
   opacity: 0.8;
 }
+
+/* Title screen credits */
+.hud-credits {
+  margin-top: 1.6em;
+  font-size: 0.85em;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.55);
+  text-align: center;
+}

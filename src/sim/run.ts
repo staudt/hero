@@ -130,6 +130,7 @@ export interface Carry {
   hp: number;
   lives: number;
   dynamite: number;
+  crystals: number;
   threat: number;
   threatLevel: number;
 }

@@ -161,3 +161,30 @@ test('upgrade screen renders 3 clickable cards', async ({ page }) => {
   await expect(cards).toHaveCount(3); // DOM kept, but hidden
   await expect(page.locator('.upg')).toBeHidden();
 });
+
+test('crystals from fallen creatures pay for a reroll at the lift', async ({ page }) => {
+  const errors = await boot(page, 5);
+  const r = await page.evaluate(() => {
+    const h = window.__hero;
+    h.godMode(true);
+    const p = h.getState().player.pos;
+    // Kill a few creatures next to the hero and let the shards fly in
+    for (let i = 0; i < 6; i++) {
+      const id = h.spawn('spider', { x: p.x + 1.5, y: p.y + 0.3, z: p.z }, false);
+      const e = h.world.enemies.find((x: any) => x.id === id);
+      e.hurt(9999, e.pos, h.world.enemyCtx);
+    }
+    h.step(180);
+    const crystals = h.getState().player.crystals;
+    let s = h.completeLayer();
+    const before = s.run.choices.join(',');
+    const rr = h.rerollUpgrade();
+    return { crystals, before, after: rr.state.run.choices.join(','), ok: rr.ok, left: rr.state.player.crystals };
+  });
+  expect(r.crystals).toBeGreaterThanOrEqual(12);
+  expect(r.ok).toBe(true);
+  expect(r.left).toBe(r.crystals - 10);
+  expect(r.after.split(',')).toHaveLength(3);
+  await expect(page.locator('.upg-reroll')).toBeVisible();
+  expect(errors).toEqual([]);
+});

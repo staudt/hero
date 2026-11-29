@@ -15,6 +15,9 @@ const ATTACK_COOLDOWN = 1.2;
 const CLIMB_SPEED = 3;
 const MAX_SPEED = 25;
 const MAX_FALL = 30;
+const MAX_KNOCK = 20;
+/** Ground friction (1/s) while staggering on the floor, so shoves slide a few meters, not forever. */
+const STAGGER_FRICTION = 2;
 
 const finite = (n: number) => Number.isFinite(n);
 
@@ -61,6 +64,24 @@ export class SpiderEnemy implements Enemy {
     this.stateT = 0;
   }
 
+  /** True while the AI is suppressed (shockwave stagger or hurt flinch). */
+  get stunned(): boolean { return this.stun > 0; }
+
+  knockback(impulse: Vector3, stun: number): void {
+    if (!this.alive || this.state === 'burrow') return;
+    if (!finite(impulse.x) || !finite(impulse.y) || !finite(impulse.z)) return;
+    this.vel.copy(impulse);
+    const sp = this.vel.length();
+    if (sp > MAX_KNOCK) this.vel.multiplyScalar(MAX_KNOCK / sp);
+    this.grounded = false;
+    this.provoked = true;
+    if (stun > 0) {
+      this.stun = Math.max(this.stun, stun);
+      this.leapHit = true; // an interrupted leap must not land its hit
+      if (this.state !== 'stagger') this.setState('stagger');
+    }
+  }
+
   update(ctx: EnemyCtx): void {
     const dt = ctx.dt;
     this.stateT += dt;
@@ -86,7 +107,7 @@ export class SpiderEnemy implements Enemy {
     const distH = Math.hypot(dx, dz);
     const dist3 = Math.hypot(dx, dy, dz);
 
-    if (!p.alive && this.state !== 'idle') this.setState('idle');
+    if (!p.alive && this.state !== 'idle' && this.state !== 'stagger') this.setState('idle');
 
     let wantX = 0;
     let wantZ = 0;
@@ -145,6 +166,15 @@ export class SpiderEnemy implements Enemy {
         }
         break;
       }
+      case 'stagger': {
+        // Shoved: no steering, no attacks; physics (gravity + collision) carries on.
+        control = false;
+        if (this.stun <= 0) {
+          this.attackCd = Math.max(this.attackCd, 0.5);
+          this.setState(p.alive ? 'chase' : 'idle');
+        }
+        break;
+      }
       case 'windup': {
         if (distH > 1e-4) this.yaw = Math.atan2(-dx, -dz);
         if (this.stateT >= WINDUP_TIME) this.startLeap(dx, dy, dz, distH);
@@ -181,6 +211,11 @@ export class SpiderEnemy implements Enemy {
       const accel = (this.grounded || climbing ? 40 : 6) * dt;
       vel.x += clampAbs(wantX - vel.x, accel);
       vel.z += clampAbs(wantZ - vel.z, accel);
+    }
+    if (this.state === 'stagger' && this.grounded) {
+      const f = Math.exp(-STAGGER_FRICTION * dt);
+      vel.x *= f;
+      vel.z *= f;
     }
     if (climbing) vel.y = CLIMB_SPEED;
     else vel.y = Math.max(vel.y - T.gravity * dt, -MAX_FALL);
@@ -245,7 +280,7 @@ export class SpiderEnemy implements Enemy {
     this.vel.x += kx * 3;
     this.vel.z += kz * 3;
     this.vel.y += 1.5;
-    this.stun = 0.12;
+    this.stun = Math.max(this.stun, 0.12);
     this.grounded = false;
 
     ctx.emit({ type: 'enemyHurt', id: this.id, pos: v(this.pos) });

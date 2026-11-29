@@ -41,6 +41,8 @@ function fake(now: number): HudState {
     depthProgress: ((t * 12) % 300) / 300,
     weaponName: reloading ? 'Rock Cannon' : 'Pistol',
     weaponCooldown: reloading ? 1 - (reloadCycle - 6.2) / 1.8 : 0,
+    altName: 'Shockwave',
+    altCooldown: t % 5 < 2 ? 1 - (t % 5) / 2 : 0,
     dynamite: Math.floor(t / 4) % 4,
     threat: threatRaw,
     threatLevel,

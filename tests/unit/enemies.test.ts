@@ -169,6 +169,117 @@ describe.each(['spider', 'bat'] as const)('%s health', (kind) => {
   });
 });
 
+describe('knockback', () => {
+  it('spider: shoved >= 3m in 1s, deals no damage while stunned, then resumes chasing', () => {
+    const f = arena();
+    const player = new Vector3(15, 3.5, 15);
+    const { ctx, damage } = makeCtx(f, player);
+    const s = createEnemy('spider', 1, new Vector3(16, 3.2, 15), false);
+    step(s, ctx, 30);
+    expect(s.state).toBe('bite'); // adjacent and attacking
+    const start = s.pos.clone();
+    damage.length = 0;
+    s.knockback(new Vector3(12, 0, 0), 0.6);
+    expect(s.state).toBe('stagger');
+    let maxDist = 0;
+    let stunFrames = 0;
+    step(s, ctx, 60, () => {
+      maxDist = Math.max(maxDist, s.pos.distanceTo(start));
+      if (s.state === 'stagger') { stunFrames++; expect(damage.length).toBe(0); }
+    });
+    expect(stunFrames).toBeGreaterThan(30);
+    expect(maxDist).toBeGreaterThanOrEqual(3);
+    expect(f.sample(s.pos.x, s.pos.y, s.pos.z)).toBeLessThan(0);
+    // After the stun it chases the player again and attacks.
+    expect(s.state).not.toBe('stagger');
+    step(s, ctx, 240);
+    expect(damage.length).toBeGreaterThan(0);
+  });
+
+  it('spider: a leaping spider that is shoved does not land the leap hit', () => {
+    const f = arena();
+    const player = new Vector3(15, 3.5, 15);
+    const { ctx, damage } = makeCtx(f, player);
+    const s = createEnemy('spider', 1, new Vector3(20, 3.2, 15), false);
+    for (let i = 0; i < 600 && s.state !== 'leap'; i++) step(s, ctx, 1);
+    expect(s.state).toBe('leap');
+    damage.length = 0;
+    s.knockback(new Vector3(10, 4, 0), 0.5);
+    step(s, ctx, 30);
+    expect(damage.length).toBe(0);
+  });
+
+  it('bat: a swooping bat that is shoved deals no swoop damage and backs off', () => {
+    const f = arena();
+    const player = new Vector3(15, 6, 15);
+    const { ctx, damage } = makeCtx(f, player);
+    const b = createEnemy('bat', 2, new Vector3(10, 9, 10), true);
+    for (let i = 0; i < 900 && b.state !== 'swoop'; i++) step(b, ctx, 1);
+    expect(b.state).toBe('swoop');
+    // Let it close in until the hit is imminent.
+    for (let i = 0; i < 120 && b.pos.distanceTo(player) > 1.6; i++) step(b, ctx, 1);
+    expect(b.state).toBe('swoop');
+    damage.length = 0;
+    const away = b.pos.clone().sub(player).normalize().multiplyScalar(12);
+    const d0 = b.pos.distanceTo(player);
+    b.knockback(away, 0.5);
+    expect(b.state).toBe('stagger');
+    step(b, ctx, 28); // < 0.5s
+    expect(b.state).toBe('stagger');
+    expect(damage.length).toBe(0);
+    expect(b.pos.distanceTo(player)).toBeGreaterThan(d0 + 0.5);
+    step(b, ctx, 20);
+    expect(['retreat', 'chase']).toContain(b.state);
+    expect(damage.length).toBe(0);
+    expect(Number.isFinite(b.pos.x + b.pos.y + b.pos.z)).toBe(true);
+  });
+
+  it('bat: velocity is clamped and drag brings it to a near stop', () => {
+    const f = arena();
+    const { ctx } = makeCtx(f, new Vector3(28, 4, 28));
+    const b = createEnemy('bat', 2, new Vector3(15, 12, 15), false);
+    b.knockback(new Vector3(100, 0, 0), 0.8);
+    expect(b.vel.length()).toBeLessThanOrEqual(20 + 1e-9);
+    step(b, ctx, 30);
+    expect(b.vel.length()).toBeLessThan(2);
+  });
+
+  describe.each(['spider', 'bat'] as const)('%s', (kind) => {
+    it('is ignored during burrow emergence and while dead', () => {
+      const f = arena();
+      const { ctx } = makeCtx(f, new Vector3(20, 4, 20));
+      const e = createEnemy(kind, 3, new Vector3(5, 8, 5), true);
+      step(e, ctx, 10);
+      expect(e.state).toBe('burrow');
+      const p0 = e.pos.clone();
+      e.knockback(new Vector3(10, 0, 0), 1);
+      expect(e.state).toBe('burrow');
+      expect(e.vel.length()).toBe(0);
+      step(e, ctx, 10);
+      expect(e.pos.distanceTo(p0)).toBeLessThan(1e-9);
+
+      const d = createEnemy(kind, 4, new Vector3(10, 5, 10), false);
+      d.hurt(1000, new Vector3(0, 5, 10), ctx);
+      d.knockback(new Vector3(10, 0, 0), 1);
+      expect(d.state).toBe('dead');
+      expect(d.vel.length()).toBe(0);
+    });
+
+    it('is deterministic with knockback', () => {
+      const run = () => {
+        const f = arena();
+        const { ctx } = makeCtx(f, new Vector3(18, 4, 18), 5);
+        const e = createEnemy(kind, 1, new Vector3(10, 5, 10), false);
+        step(e, ctx, 20);
+        e.knockback(new Vector3(-8, 3, 4), 0.5);
+        step(e, ctx, 120);
+        return [e.pos.x, e.pos.y, e.pos.z];
+      };
+      expect(run()).toEqual(run());
+    });
+  });
+});
+
 function dctx(f: Field, seed: number, over: Partial<DirectorCtx> = {}): DirectorCtx {
   return {
     dt: 0.1,

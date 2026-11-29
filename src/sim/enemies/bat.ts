@@ -11,6 +11,9 @@ const SWOOP_SPEED = 11;
 const SWOOP_TIME = 1.2;
 const RETREAT_TIME = 1.0;
 const MAX_SPEED = 14;
+const MAX_KNOCK = 20;
+/** Air drag rate (1/s) while staggering: ~92% of the shove is gone after 0.5s. */
+const STAGGER_DRAG = 5;
 
 const finite = (n: number) => Number.isFinite(n);
 const tmpG = new Vector3();
@@ -36,6 +39,8 @@ export class BatEnemy implements Enemy {
   private carved = false;
   private swoopAt = 2;
   private swoopHit = false;
+  private stun = 0;
+  private resume = 'chase';
   private phase: number;
   private orbitDir: number;
   private contact: Contact = { hit: false, normal: new Vector3() };
@@ -56,6 +61,26 @@ export class BatEnemy implements Enemy {
     this.stateT = 0;
     if (s === 'chase' && ctx) this.swoopAt = ctx.rng.range(1.5, 3);
     if (s === 'swoop') this.swoopHit = false;
+  }
+
+  /** True while the AI is suppressed by a knockback. */
+  get stunned(): boolean { return this.stun > 0; }
+
+  knockback(impulse: Vector3, stun: number): void {
+    if (!this.alive || this.state === 'burrow') return;
+    if (!finite(impulse.x) || !finite(impulse.y) || !finite(impulse.z)) return;
+    this.vel.copy(impulse);
+    const sp = this.vel.length();
+    if (sp > MAX_KNOCK) this.vel.multiplyScalar(MAX_KNOCK / sp);
+    this.provoked = true;
+    if (stun > 0) {
+      this.stun = Math.max(this.stun, stun);
+      if (this.state !== 'stagger') {
+        // An interrupted swoop backs off; anything else just resumes the chase.
+        this.resume = this.state === 'swoop' ? 'retreat' : 'chase';
+        this.setState('stagger');
+      }
+    }
   }
 
   /** Accelerate velocity toward a desired velocity (limited delta per step). */
@@ -89,6 +114,7 @@ export class BatEnemy implements Enemy {
     const dt = ctx.dt;
     this.stateT += dt;
     if (!this.alive) return;
+    if (this.stun > 0) this.stun -= dt;
 
     if (this.state === 'burrow') {
       if (!this.carved) {
@@ -107,12 +133,19 @@ export class BatEnemy implements Enemy {
     const dz = p.pos.z - pos.z;
     const dist3 = Math.hypot(dx, dy, dz);
 
-    if (!p.alive && this.state !== 'idle') this.setState('idle');
+    if (!p.alive && this.state !== 'idle' && this.state !== 'stagger') this.setState('idle');
 
     let avoid = true;
     let maxSpeed = CHASE_SPEED;
 
     switch (this.state) {
+      case 'stagger': {
+        // Shoved: no steering, no swoop; drag bleeds the velocity off.
+        avoid = false;
+        this.vel.multiplyScalar(Math.exp(-STAGGER_DRAG * dt));
+        if (this.stun <= 0) this.setState(p.alive ? this.resume : 'idle', ctx);
+        break;
+      }
       case 'idle': {
         const t = ctx.time;
         const ph = this.phase;
@@ -183,7 +216,7 @@ export class BatEnemy implements Enemy {
     }
 
     const sp = this.vel.length();
-    const cap = Math.min(maxSpeed, MAX_SPEED);
+    const cap = this.state === 'stagger' ? MAX_KNOCK : Math.min(maxSpeed, MAX_SPEED);
     if (sp > cap) this.vel.multiplyScalar(cap / sp);
 
     pos.addScaledVector(this.vel, dt);

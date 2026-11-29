@@ -12,6 +12,10 @@ export interface HudState {
   weaponName: string;
   /** 0..1 shot cooldown remaining; only non-zero for slow, heavy weapons (shown as a ring). */
   weaponCooldown: number;
+  /** Secondary ability (RMB), e.g. "Shockwave". */
+  altName: string;
+  /** 0..1 cooldown remaining (0 = ready). */
+  altCooldown: number;
   dynamite: number;
   threat: number;
   /** Number of waves triggered so far. */

@@ -56,7 +56,7 @@ export class World {
   pickups: Pickup[];
   lift: Vector3;
   director = new ThreatDirector();
-  stats = { kills: 0, blasts: 0, shots: 0 };
+  stats = { kills: 0, blasts: 0, shots: 0, shockwaves: 0 };
 
   private events: GameEvent[] = [];
   readonly enemyCtx: EnemyCtx;

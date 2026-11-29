@@ -17,6 +17,8 @@ export type GameEvent =
   | { type: 'rescue'; index: number; pos: V }
   | { type: 'pickup'; kind: 'dynamite'; pos: V }
   | { type: 'wave'; level: number; count: number }
+  /** Secondary attack: a forward repulse burst from the hero. dir is the aim direction (unit). */
+  | { type: 'shockwave'; pos: V; dir: V; radius: number; hits: number }
   | { type: 'status'; status: 'playing' | 'won' | 'lost' };
 
 export function v(p: Vector3 | V): V {

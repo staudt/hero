@@ -3,7 +3,7 @@ import { mat } from './materials';
 import { box, cone, ico, octa, mesh, clamp, damp, smooth } from './util';
 
 export interface BatUpdate {
-  /** 'idle' | 'chase' | 'swoop' | 'retreat' | 'burrow' | 'dead' */
+  /** 'idle' | 'chase' | 'swoop' | 'retreat' | 'stagger' | 'burrow' | 'dead' */
   state: string;
   /** Seconds since the state began. */
   stateT: number;
@@ -115,6 +115,7 @@ export function createBat(): BatModel {
   let droop = 0;
   let pitch = 0;
   let curlDead = 0;
+  let tumble = 0;
 
   const update = (dt: number, s: BatUpdate): void => {
     t += dt;
@@ -124,6 +125,7 @@ export function createBat(): BatModel {
     let foldT = 0;
     let droopT = 0;
     let pitchT = 0;
+    let tumbleT = 0;
     switch (st) {
       case 'chase':
         omegaT = 19;
@@ -140,6 +142,13 @@ export function createBat(): BatModel {
         omegaT = 16;
         ampT = 0.7;
         pitchT = 0.2;
+        break;
+      case 'stagger':
+        // Thrown off balance: frantic flapping, nose-up tumble.
+        omegaT = 26;
+        ampT = 0.95;
+        pitchT = 0.7;
+        tumbleT = 1;
         break;
       case 'burrow':
         omegaT = 12;
@@ -161,6 +170,7 @@ export function createBat(): BatModel {
     droop += (droopT - droop) * damp(9, dt);
     pitch += (pitchT - pitch) * k;
     curlDead += (droopT - curlDead) * damp(6, dt);
+    tumble += (tumbleT - tumble) * damp(14, dt);
     flapPhase += dt * omega;
 
     const flap = Math.sin(flapPhase) * amp;
@@ -174,7 +184,7 @@ export function createBat(): BatModel {
 
     body.position.y = Math.cos(flapPhase) * 0.05 * (1 - droop) - droop * 0.1;
     body.rotation.x = pitch;
-    body.rotation.z = Math.sin(t * 1.3) * 0.05 * (1 - droop) + curlDead * 0.5;
+    body.rotation.z = Math.sin(t * 1.3) * 0.05 * (1 - droop) + curlDead * 0.5 + Math.sin(t * 17) * 0.55 * tumble;
 
     // emerge from burrow
     if (st === 'burrow') {

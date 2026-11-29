@@ -3,7 +3,7 @@ import { mat } from './materials';
 import { cone, ico, octa, limbX, clamp, damp, smooth } from './util';
 
 export interface SpiderUpdate {
-  /** 'idle' | 'chase' | 'windup' | 'leap' | 'bite' | 'burrow' | 'dead' */
+  /** 'idle' | 'chase' | 'windup' | 'leap' | 'bite' | 'stagger' | 'burrow' | 'dead' */
   state: string;
   /** Seconds since the state began. */
   stateT: number;
@@ -169,6 +169,12 @@ export function createSpider(): SpiderModel {
       case 'bite':
         lungeT = 0.15;
         crouchT = 0.04;
+        break;
+      case 'stagger':
+        // Shoved by a shockwave: legs splay out, body rears back and shudders.
+        extT = 0.8;
+        pitchT = -0.3;
+        shakeT = 0.7;
         break;
       case 'burrow':
         ampT = 0.6;

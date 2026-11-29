@@ -39,6 +39,12 @@ export interface Enemy {
   stateT: number;
   update(ctx: EnemyCtx): void;
   hurt(amount: number, from: Vector3, ctx: EnemyCtx): void;
+  /**
+   * Shove the creature: replace its velocity with `impulse` (m/s) and suppress its
+   * AI steering/attacks for `stun` seconds (gravity/collision still apply). Ignored while dead
+   * or still emerging from a burrow.
+   */
+  knockback(impulse: Vector3, stun: number): void;
 }
 
 export interface SpawnRequest {

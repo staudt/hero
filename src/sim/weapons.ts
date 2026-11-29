@@ -62,6 +62,13 @@ export function updateWeapons(world: World, input: InputFrame, dt: number) {
     fireHitscan(world, wep);
   }
 
+  // Shockwave (RMB): shove everything in front of you back to make space
+  p.altCd = Math.max(0, p.altCd - dt);
+  if (input.alt && p.altCd <= 0) {
+    p.altCd = T.shockCooldown;
+    shockwave(world);
+  }
+
   // Dynamite: hold to aim, release to throw
   p.aimingThrow = input.throwHeld && p.dynamite > 0;
   if (p.throwHeldPrev && !input.throwHeld && p.dynamite > 0) {
@@ -78,6 +85,48 @@ export function updateWeapons(world: World, input: InputFrame, dt: number) {
     world.emit({ type: 'throw', id: d.id });
   }
   p.throwHeldPrev = input.throwHeld;
+}
+
+/** Forward-cone repulse burst. Returns number of creatures hit. */
+export function shockwave(world: World): number {
+  const p = world.player;
+  const origin = p.pos.clone().add(new Vector3(0, 0.4, 0));
+  const dir = aimDir(p.yaw, p.pitch, new Vector3());
+  const to = new Vector3();
+  let hits = 0;
+  for (const e of world.enemies) {
+    if (!e.alive) continue;
+    to.subVectors(e.pos, origin);
+    const d = to.length();
+    if (d > T.shockRadius + e.radius) continue;
+    to.divideScalar(Math.max(d, 1e-4));
+    if (d > T.shockCloseRadius && to.dot(dir) < T.shockConeCos) continue;
+    const strength = 1 - 0.5 * Math.min(1, d / T.shockRadius);
+    e.hurt(T.shockDamage, origin, world.enemyCtx);
+    if (!e.alive) {
+      hits++;
+      continue;
+    }
+    const impulse = to.clone().multiplyScalar(T.shockImpulse * strength);
+    impulse.y = Math.max(impulse.y, 0) + T.shockLift * strength;
+    e.knockback(impulse, T.shockStun);
+    hits++;
+  }
+  // Bat dynamite away too: a shockwave can fling your own sticks forward
+  for (const d of world.dynamites) {
+    to.subVectors(d.pos, origin);
+    const dist = to.length();
+    if (dist > T.shockRadius) continue;
+    to.divideScalar(Math.max(dist, 1e-4));
+    if (dist > T.shockCloseRadius && to.dot(dir) < T.shockConeCos) continue;
+    d.vel.addScaledVector(dir, 11).y += 3;
+    d.resting = false;
+  }
+  // Small recoil
+  if (!p.grounded) p.vel.addScaledVector(dir, -2.5);
+  world.stats.shockwaves++;
+  world.emit({ type: 'shockwave', pos: v(origin), dir: v(dir), radius: T.shockRadius, hits });
+  return hits;
 }
 
 function fireHitscan(world: World, wep: WeaponDef) {

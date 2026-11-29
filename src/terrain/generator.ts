@@ -19,6 +19,8 @@ export interface LayerLayout {
   crystals: { pos: Vector3; normal: Vector3; color: 'purple' | 'amber' | 'teal'; scale: number }[];
   plugs: { pos: Vector3; radius: number }[];
   shaft: { pos: Vector3; radius: number }[];
+  /** Wide open areas (combat arenas) between narrow shaft sections. */
+  galleries: { center: Vector3; radius: number }[];
   solvable: boolean;
 }
 
@@ -132,12 +134,67 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
   cavities.push(chamber(bottom, 9, 6, 4));
   detail.push(0.8);
 
-  // --- Side chambers with cages ---
-  const cageHeights = [CY - 34, CY * 0.5, 30];
-  const sealed = rng.int(0, 2); // one chamber sealed by a dirt wall
+  // --- Wide galleries: open combat arenas alternating with the narrow shaft ---
+  const galleries: { center: Vector3; r: number }[] = [];
+  for (const gy0 of [CY - 32, CY * 0.44]) {
+    const gy = gy0 + rng.range(-2, 2);
+    const s = shaftAt(gy);
+    const c = new Vector3(
+      s.pos.x + (midX - s.pos.x) * 0.6 + rng.range(-2, 2),
+      gy,
+      s.pos.z + (midZ - s.pos.z) * 0.6 + rng.range(-2, 2),
+    );
+    const room = Math.min(c.x, CX - c.x, c.z, CZ - c.z) - 4.5;
+    const r = Math.max(11, Math.min(17, room));
+    galleries.push({ center: c, r });
+    cavities.push(chamber(c, r, 6, 4)); // ~10m tall, flat floor 4m below center
+    detail.push(1.6);
+  }
+  /** A floor-level point in a gallery, preferring spots far from the shaft pit. */
+  const galleryPoint = (g: { center: Vector3; r: number }, maxFrac: number, avoid: Vector3[] = [], minAvoid = 0) => {
+    const s = shaftAt(g.center.y);
+    let best = g.center.clone();
+    let bestScore = -Infinity;
+    for (let t = 0; t < 24; t++) {
+      const ang = rng.range(0, Math.PI * 2);
+      const d = rng.range(0.35, maxFrac) * g.r;
+      const p = new Vector3(g.center.x + Math.cos(ang) * d, g.center.y, g.center.z + Math.sin(ang) * d);
+      const fromShaft = Math.hypot(p.x - s.pos.x, p.z - s.pos.z) - s.radius;
+      if (fromShaft < 2.5) continue;
+      if (avoid.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < minAvoid)) continue;
+      const score = fromShaft + rng.range(0, 3);
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    return best;
+  };
+  // A caged miner on the far side of each gallery: you have to go look for them
+  const galleryCages = galleries.map((g) => galleryPoint(g, 0.68));
+
+  // Pillars (cover) and floor mounds inside galleries
+  const pillars: { x: number; z: number; y: number; r: number }[] = [];
+  const mounds: { pos: Vector3; r: number }[] = [];
+  galleries.forEach((g, gi) => {
+    const n = rng.int(3, 5);
+    for (let p = 0; p < n; p++) {
+      const avoid = [galleryCages[gi], ...pillars.map((q) => new Vector3(q.x, g.center.y, q.z))];
+      const pt = galleryPoint(g, 0.7, avoid, 4.5);
+      if (pt.equals(g.center)) continue;
+      pillars.push({ x: pt.x, z: pt.z, y: g.center.y, r: rng.range(1.2, 2.1) });
+    }
+    for (let m = 0; m < 3; m++) {
+      const pt = galleryPoint(g, 0.7, [galleryCages[gi]], 3.5);
+      mounds.push({ pos: new Vector3(pt.x, g.center.y - 4, pt.z), r: rng.range(1.4, 2.3) });
+    }
+  });
+
+  // --- One side chamber, sealed behind a dirt wall, holds the last miner ---
+  const sealed = 0;
   const chambers: { center: Vector3; mouth: Vector3; tunnelMid: Vector3 }[] = [];
-  for (let c = 0; c < 3; c++) {
-    const y = cageHeights[c] + rng.range(-4, 4);
+  for (const cy0 of [26]) {
+    const y = cy0 + rng.range(-3, 3);
     const s = shaftAt(y);
     let best: Vector3 | null = null;
     // Prefer the direction with most room from the shell
@@ -159,8 +216,9 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
     chambers.push({ center, mouth, tunnelMid: mouth.clone().lerp(center, 0.6) });
   }
 
-  // --- Dirt plugs blocking the shaft (must blast through) ---
-  const plugYs = [CY * 0.66, CY * 0.36];
+  // --- Dirt plugs blocking the narrow shaft between the wide areas (must blast through) ---
+  const g0Floor = galleries[0].center.y - 4, g1Ceil = galleries[1].center.y + 6, g1Floor = galleries[1].center.y - 4;
+  const plugYs = [(g0Floor + g1Ceil) / 2, Math.max(36, g1Floor - 10)];
   const plugs: { pos: Vector3; radius: number; half: number }[] = plugYs.map((y) => {
     const s = shaftAt(y);
     return { pos: new Vector3(s.pos.x, s.pos.y, s.pos.z), radius: s.radius + 3.5, half: 1.6 };
@@ -172,6 +230,7 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
   for (let n = 1; n < shaft.length - 1; n++) {
     if (!rng.chance(0.55)) continue;
     const s = shaft[n];
+    if (galleries.some((g) => Math.abs(s.pos.y - g.center.y) < 9)) continue;
     const ang = rng.range(0, Math.PI * 2);
     ledges.push({ pos: s.pos.clone().add(new Vector3(Math.cos(ang) * s.radius, rng.range(-2, 2), Math.sin(ang) * s.radius)), r: rng.range(2, 2.8) });
   }
@@ -195,6 +254,14 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
     }
     for (const l of ledges) {
       const dl = l.r - Math.hypot(x - l.pos.x, (y - l.pos.y) * 1.6, z - l.pos.z);
+      if (dl > s) s = dl;
+    }
+    for (const p of pillars) {
+      const dl = Math.min(p.r + n1 * 0.4 - Math.hypot(x - p.x, z - p.z), 9 - Math.abs(y - p.y));
+      if (dl > s) s = dl;
+    }
+    for (const m of mounds) {
+      const dl = m.r - Math.hypot(x - m.pos.x, (y - m.pos.y) * 1.3, z - m.pos.z);
       if (dl > s) s = dl;
     }
     let mat: number = MAT.ROCK;
@@ -224,24 +291,32 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
     return hit ? hit.point.clone().add(new Vector3(0, lift, 0)) : p.clone();
   };
   const spawn = floorBelow(spawnPoint, 1.0);
-  const cages = chambers.map((c) => floorBelow(c.center.clone()));
+  // Cage order top-to-bottom: gallery 1, gallery 2, sealed side chamber
+  const cages = [...galleryCages.map((p) => floorBelow(p.clone())), ...chambers.map((c) => floorBelow(c.center.clone()))];
   const lift = floorBelow(bottom.clone());
 
   const pickups: Vector3[] = [];
-  // One pickup near spawn, one in a random chamber that isn't sealed
+  // One pickup near spawn, one hidden in each gallery (reward for exploring the wide areas)
   pickups.push(floorBelow(top.clone().add(new Vector3(rng.range(-3, 3), 0, rng.range(-3, 3))), 0.4));
-  const pc = chambers[(sealed + 1 + rng.int(0, 1)) % 3];
-  pickups.push(floorBelow(pc.center.clone().add(new Vector3(rng.range(-2, 2), 0, rng.range(-2, 2))), 0.4));
+  galleries.forEach((g, gi) => pickups.push(floorBelow(galleryPoint(g, 0.7, [galleryCages[gi]], 6), 0.4)));
 
   const enemies: { kind: EnemyKind; pos: Vector3 }[] = [];
-  chambers.forEach((c, idx) => {
-    const count = 1 + idx + gen.extraSpiders + Math.floor(layerIndex / 2); // deeper = guarded harder
-    for (let e = 0; e < count; e++) {
-      enemies.push({ kind: 'spider', pos: floorBelow(c.center.clone().add(new Vector3(rng.range(-3, 3), 0, rng.range(-3, 3))), 0.6) });
+  const guards = gen.extraSpiders + Math.floor(layerIndex / 2); // deeper = guarded harder
+  galleries.forEach((g, gi) => {
+    for (let e = 0; e < 2 + gi + guards; e++) {
+      enemies.push({ kind: 'spider', pos: floorBelow(galleryPoint(g, 0.7), 0.6) });
+    }
+    const bp = g.center.clone().add(new Vector3(rng.range(-4, 4), 2, rng.range(-4, 4)));
+    enemies.push({ kind: 'bat', pos: bp });
+  });
+  chambers.forEach((c) => {
+    for (let e = 0; e < 1 + guards; e++) {
+      enemies.push({ kind: 'spider', pos: floorBelow(c.center.clone().add(new Vector3(rng.range(-2, 2), 0, rng.range(-2, 2))), 0.6) });
     }
   });
+  const narrowNodes = shaft.filter((s) => !galleries.some((g) => Math.abs(s.pos.y - g.center.y) < 9));
   for (let b = 0; b < gen.bats + layerIndex; b++) {
-    const s = shaft[rng.int(2, shaft.length - 2)];
+    const s = narrowNodes[rng.int(0, narrowNodes.length - 1)] ?? shaft[2];
     enemies.push({ kind: 'bat', pos: s.pos.clone().add(new Vector3(rng.range(-2, 2), rng.range(-2, 2), rng.range(-2, 2))) });
   }
 
@@ -261,9 +336,19 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
     const h = wallHit(c.center.clone().add(new Vector3(0, 1, 0)), 8);
     if (h) lanterns.push({ pos: h.point.clone().addScaledVector(h.normal, 0.2), normal: h.normal });
   }
+  for (const g of galleries) {
+    for (let l = 0; l < 4; l++) {
+      const h = wallHit(g.center.clone().add(new Vector3(0, 1, 0)), g.r + 8);
+      if (h) lanterns.push({ pos: h.point.clone().addScaledVector(h.normal, 0.2), normal: h.normal });
+    }
+  }
   for (let n = 0; n < gen.crystalCount; n++) {
-    const s = shaft[rng.int(0, shaft.length - 1)];
-    const h = wallHit(s.pos.clone().add(new Vector3(0, rng.range(-4, 4), 0)), 16);
+    // 60% along the shaft, 40% around the galleries
+    const g = galleries[n % 2];
+    const from = rng.chance(0.4)
+      ? g.center.clone().add(new Vector3(0, rng.range(-2, 3), 0))
+      : shaft[rng.int(0, shaft.length - 1)].pos.clone().add(new Vector3(0, rng.range(-4, 4), 0));
+    const h = wallHit(from, g.r + 8);
     if (!h) continue;
     const [wp, wa, wt] = gen.crystalWeights;
     const roll = rng.next() * (wp + wa + wt);
@@ -283,6 +368,7 @@ function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenPa
     crystals,
     plugs: [...plugs.map((p) => ({ pos: p.pos, radius: p.radius })), sealPlug],
     shaft,
+    galleries: galleries.map((g) => ({ center: g.center.clone(), radius: g.r })),
     solvable: false,
   };
   // Spawn must stand on a floor (not hover above the shaft)

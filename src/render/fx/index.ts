@@ -336,6 +336,13 @@ function clamp(v: number, a: number, b: number): number { return v < a ? a : v >
 const TRACER_LIFE = 0.07;
 interface Tracer { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; age: number; active: boolean; len: number }
 
+// ---- shockwave shells --------------------------------------------------------------
+
+const SW_HALF_ANGLE = (70 * Math.PI) / 180;
+const SW_LIFE = 0.2;
+const SW_SHELLS = 6;
+interface Shell { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; age: number; radius: number; peak: number; active: boolean }
+
 // ---- Fx ----------------------------------------------------------------------------
 
 const MOTES = 120;
@@ -358,6 +365,10 @@ export class Fx {
   private readonly tracers: Tracer[] = [];
   private tracerCursor = 0;
   private readonly tracerGeo: THREE.BoxGeometry;
+
+  private readonly shells: Shell[] = [];
+  private shellCursor = 0;
+  private readonly shellGeo: THREE.BufferGeometry;
 
   private readonly muzzleLight: THREE.PointLight;
   private muzzleT = 0;
@@ -460,6 +471,25 @@ export class Fx {
       this.tracers.push({ mesh, mat, age: 0, active: false, len: 1 });
     }
 
+    // shockwave shells: spherical caps (70 deg half-angle) opening along +Z, re-aimed per event
+    this.shellGeo = new THREE.SphereGeometry(1, 28, 10, 0, TWO_PI, 0, SW_HALF_ANGLE).rotateX(Math.PI / 2);
+    for (let i = 0; i < SW_SHELLS; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0.7, 2.2, 2.8),
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(this.shellGeo, mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+      scene.add(mesh);
+      this.shells.push({ mesh, mat, age: 0, radius: 1, peak: 0.5, active: false });
+    }
+
     // lights (always present so the shader light count never changes)
     this.muzzleLight = new THREE.PointLight(0xffa040, 0, 12);
     this.blastLight = new THREE.PointLight(0xff9a3c, 0, 25);
@@ -494,6 +524,7 @@ export class Fx {
   get liveCount(): number {
     let n = this.budget.n;
     for (const t of this.tracers) if (t.active) n++;
+    for (const sh of this.shells) if (sh.active) n++;
     return n;
   }
 
@@ -507,6 +538,7 @@ export class Fx {
         else this.impactFlesh(ev.pos, ev.normal);
         break;
       case 'blast': this.blast(ev.pos, ev.radius, ev.dirt, ev.rock); break;
+      case 'shockwave': this.shockwave(ev.pos, ev.dir, ev.radius, ev.hits); break;
       case 'enemyDie': this.enemyDie(ev.pos); break;
       case 'enemySpawn': if (ev.burrow) this.burrow(ev.pos); break;
       case 'rescue': this.rescue(ev.pos); break;
@@ -677,6 +709,87 @@ export class Fx {
     else this.debris.color(o, 0.431 * j, 0.29 * j, 0.369 * j); // #6e4a5e
   }
 
+  private startShell(p: V, d: V, radius: number, peak: number, delay: number, scale: number): void {
+    const sh = this.shells[this.shellCursor];
+    this.shellCursor = (this.shellCursor + 1) % this.shells.length;
+    sh.mesh.position.set(p.x, p.y, p.z);
+    sh.mesh.lookAt(p.x + d.x, p.y + d.y, p.z + d.z);
+    sh.mesh.scale.setScalar(1e-3);
+    sh.mat.opacity = 0;
+    sh.radius = radius * scale;
+    sh.peak = peak;
+    sh.age = -delay;
+    sh.active = true;
+    sh.mesh.visible = false; // shown once its delay has elapsed
+  }
+
+  /** Forward repulse burst: expanding cap shell, flash, ground ripple and air-dust streaks along the cone. */
+  private shockwave(p: V, dir: V, radius: number, hits: number): void {
+    let dx = dir.x, dy = dir.y, dz = dir.z;
+    let dl = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(dl > 1e-6)) { dx = 0; dy = 0; dz = -1; dl = 1; }
+    dx /= dl; dy /= dl; dz /= dl;
+    const r = Math.max(radius, 1);
+    const d = this.tmpAim;
+    d.x = dx; d.y = dy; d.z = dz;
+
+    // two nested shells (the second trails) -> a front with a thick bright edge
+    const peak = hits > 0 ? 0.75 : 0.55;
+    this.startShell(p, d, r, peak, 0, 1);
+    this.startShell(p, d, r, peak * 0.6, 0.035, 0.8);
+
+    // bright short flash at the hero's chest
+    let o = this.flash.add(p.x + dx * 0.3, p.y + dy * 0.3, p.z + dz * 0.3, 0, 0, 0, 1.1, 0.4, 0.12);
+    this.flash.color(o, 1.6, 3.2, 3.6, 0.6, 1.4, 2.0); this.flash.dyn(o, 0, 0);
+    // small ground-plane ripple around the hero
+    o = this.rings.add(p.x, p.y - 0.6, p.z, 0, 0, 0, 0.4, r * 0.55, 0.25);
+    this.rings.color(o, 0.9, 2.4, 2.8, 0.3, 1.0, 1.4); this.rings.alpha(o, 0.6); this.rings.dyn(o, 0, 0);
+
+    // orthonormal basis around dir for cone sampling
+    let ux: number, uy: number, uz: number;
+    if (Math.abs(dy) < 0.95) { ux = dz; uy = 0; uz = -dx; } else { ux = 0; uy = -dz; uz = dy; }
+    const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+    ux /= ul; uy /= ul; uz /= ul;
+    const wx = dy * uz - dz * uy, wy = dz * ux - dx * uz, wz = dx * uy - dy * ux;
+
+    // air-dust streaks flung outward along the cone (decelerating, reach ~radius)
+    const n = 26 + ((Math.random() * 8) | 0);
+    for (let i = 0; i < n; i++) {
+      const th = SW_HALF_ANGLE * 0.92 * Math.pow(Math.random(), 0.7);
+      const ph = Math.random() * TWO_PI;
+      const st = Math.sin(th), ct = Math.cos(th);
+      const cx = Math.cos(ph) * st, cy = Math.sin(ph) * st;
+      const vx = dx * ct + ux * cx + wx * cy;
+      const vy = dy * ct + uy * cx + wy * cy;
+      const vz = dz * ct + uz * cx + wz * cy;
+      const sp = r * rnd(2.6, 4.2);
+      const s = rnd(0.04, 0.09);
+      o = this.glow.add(p.x + dx * 0.4, p.y + dy * 0.4, p.z + dz * 0.4, vx * sp, vy * sp, vz * sp, s, s * 0.3, rnd(0.18, 0.36));
+      if (i % 3 === 0) this.glow.color(o, 1.6, 2.6, 3.0, 0.4, 0.9, 1.2);
+      else this.glow.color(o, 1.2, 1.5, 1.7, 0.35, 0.4, 0.45);
+      this.glow.dyn(o, 0, 4.5);
+      this.glow.spin(o, 6);
+    }
+    // a few soft dust puffs kicked up along the front
+    for (let i = 0; i < 5; i++) {
+      const th = SW_HALF_ANGLE * 0.8 * Math.sqrt(Math.random());
+      const ph = Math.random() * TWO_PI;
+      const st = Math.sin(th), ct = Math.cos(th);
+      const cx = Math.cos(ph) * st, cy = Math.sin(ph) * st;
+      const sp = r * rnd(1.4, 2.4);
+      o = this.smoke.add(p.x + dx, p.y + dy, p.z + dz,
+        (dx * ct + ux * cx + wx * cy) * sp, (dy * ct + uy * cx + wy * cy) * sp, (dz * ct + uz * cx + wz * cy) * sp,
+        rnd(0.15, 0.25), rnd(0.5, 0.8), rnd(0.35, 0.55));
+      this.smoke.color(o, 0.55, 0.52, 0.5, 0.3, 0.3, 0.32);
+      this.smoke.alpha(o, 0.35);
+      this.smoke.dyn(o, 0, 4);
+    }
+
+    this._shake = Math.max(this._shake, 0.2);
+  }
+
+  private tmpAim = { x: 0, y: 0, z: -1 };
+
   private enemyDie(p: V): void {
     const n = 10 + ((Math.random() * 7) | 0);
     for (let i = 0; i < n; i++) {
@@ -780,6 +893,25 @@ export class Fx {
     // particles
     for (const p of this.pools) p.update(dt, this.sample);
 
+    // shockwave shells
+    for (const sh of this.shells) {
+      if (!sh.active) continue;
+      sh.age += dt;
+      if (sh.age >= SW_LIFE) {
+        sh.active = false;
+        sh.mesh.visible = false;
+        sh.mat.opacity = 0;
+        continue;
+      }
+      if (sh.age < 0) continue;
+      const t = sh.age / SW_LIFE;
+      const e = 1 - (1 - t) * (1 - t) * (1 - t);
+      sh.mesh.visible = true;
+      sh.mesh.scale.setScalar(Math.max(sh.radius * e, 1e-3));
+      // Fade faster as it grows so the expanding cap reads as a wavefront, not a screen-filling wash
+      sh.mat.opacity = sh.peak * 0.45 * (1 - t) * (1 - t) * Math.min(1, t * 12);
+    }
+
     // tracers
     for (const t of this.tracers) {
       if (!t.active) continue;
@@ -846,6 +978,11 @@ export class Fx {
       t.mat.dispose();
     }
     this.tracerGeo.dispose();
+    for (const sh of this.shells) {
+      this.scene.remove(sh.mesh);
+      sh.mat.dispose();
+    }
+    this.shellGeo.dispose();
     this.scene.remove(this.muzzleLight, this.blastLight);
     this.muzzleLight.dispose();
     this.blastLight.dispose();

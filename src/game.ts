@@ -11,6 +11,7 @@ import { Hud } from './ui/hud';
 import type { HudState, ScreenStats } from './ui/types';
 import { Waypoints, type Waypoint } from './ui/waypoints';
 import { LayerBadge, UpgradeScreen } from './ui/run-ui';
+import { Guide } from './guide';
 import { biomeFor, ITEMS, LAYERS, Run, type Carry, type ItemId } from './sim/run';
 import { COOLDOWN_RING_MIN, WEAPONS } from './sim/weapon-defs';
 
@@ -44,6 +45,7 @@ export class Game {
   private readonly badge: LayerBadge;
   private readonly upgrade: UpgradeScreen;
   run!: Run;
+  readonly guide: Guide;
 
   constructor(container: HTMLElement, hudRoot: HTMLElement, opts: GameOptions) {
     this.test = opts.test;
@@ -61,6 +63,7 @@ export class Game {
     this.waypoints = new Waypoints(hudRoot);
     this.badge = new LayerBadge(hudRoot);
     this.upgrade = new UpgradeScreen(hudRoot);
+    this.guide = new Guide((text, tone) => this.hud.toast(text, tone));
     this.loop = new FixedLoop(T.simHz, (dt) => this.step(dt), (a, fdt) => this.frame(a, fdt));
     this.newRun(this.seed);
 
@@ -97,6 +100,7 @@ export class Game {
   newRun(seed: number) {
     this.seed = seed;
     this.run = new Run(seed);
+    this.guide.resetRun();
     this.upgrade?.hide();
     this.everFlew = false;
     this.loadLayer(0);
@@ -116,7 +120,8 @@ export class Game {
     this.testInput = { ...emptyInput(), yaw: this.world.player.yaw, pitch: -0.15 };
     this.lastStatus = 'playing';
     this.world.drainEvents();
-    this.hud.toast(`Layer ${index + 1} / ${LAYERS} — ${run.biome.name}`, 'info');
+    this.guide.setWorld(this.world);
+    this.hud.toast(`Layer ${index + 1} / ${LAYERS} — ${run.biome.name}: find ${this.world.cages.length} trapped miners (follow the ! markers)`, 'info');
   }
 
   /** Choices offered on the current lift ride (empty when not choosing). */
@@ -176,17 +181,9 @@ export class Game {
   private handleEvents() {
     const events = this.world.drainEvents();
     this.renderer.onEvents(events);
+    this.guide.onEvents(events, this.currentYaw);
     for (const ev of events) {
       switch (ev.type) {
-        case 'rescue':
-          this.hud.toast(this.world.allFreed ? 'All miners free — get to the extraction lift!' : 'Miner rescued!', 'good');
-          break;
-        case 'wave':
-          this.hud.toast("Threat rising — they're burrowing out!", 'bad');
-          break;
-        case 'pickup':
-          this.hud.toast('+1 Dynamite', 'good');
-          break;
         case 'playerDie':
           if (ev.livesLeft > 0) this.hud.toast(`You went down! ${ev.livesLeft} ${ev.livesLeft === 1 ? 'life' : 'lives'} left`, 'bad');
           break;
@@ -226,6 +223,7 @@ export class Game {
   private frame(alpha: number, frameDt: number) {
     this.fps = this.fps * 0.95 + (1 / Math.max(frameDt, 1e-3)) * 0.05;
     const p = this.world.player;
+    if (!this.loop.paused && this.started && this.hud.screen === 'none') this.guide.update(frameDt, this.currentYaw);
     this.renderPos.lerpVectors(this.prevPos, p.pos, this.loop.paused ? 1 : alpha);
     if (this.renderPos.distanceToSquared(p.pos) > 25) this.renderPos.copy(p.pos);
     const inp = this.test ? this.testInput : this.input.frame;
@@ -275,6 +273,8 @@ export class Game {
       depthProgress: 1 - p.pos.y / w.field.sizeY,
       weaponName: WEAPONS[p.weapon].name,
       weaponCooldown: WEAPONS[p.weapon].interval >= COOLDOWN_RING_MIN ? p.fireCd / (WEAPONS[p.weapon].interval / w.mods.fireRateMul) : 0,
+      altName: 'Shockwave',
+      altCooldown: Math.max(0, p.altCd / T.shockCooldown),
       dynamite: p.dynamite,
       threat: d.threat,
       threatLevel: d.level,
@@ -305,10 +305,14 @@ export class Game {
     const dirs = [new THREE.Vector3(0, -1, 0), aimDir(p.yaw, 0)];
     for (const dir of dirs) {
       const h = raycast(w.field, p.pos, dir, 5);
-      if (h && h.material === MAT.DIRT && p.dynamite > 0) return { key: 'RMB', text: 'Hold {key} to aim dynamite, release to blast the dirt' };
+      if (h && h.material === MAT.DIRT && p.dynamite > 0) return { key: 'Q', text: 'Hold {key} to aim dynamite, release to blast the dirt' };
     }
     if (!p.grounded && p.vel.y < -7) return { key: 'Space', text: 'Tap {key} to Descend Slowly' };
-    return null;
+    return this.guide.fallbackHint(this.currentYaw);
+  }
+
+  private get currentYaw() {
+    return (this.test ? this.testInput : this.input.frame).yaw;
   }
 
   get debugStats() {

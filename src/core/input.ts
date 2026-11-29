@@ -5,13 +5,13 @@ export interface InputFrame {
   yaw: number; // radians, absolute
   pitch: number; // radians, absolute (clamped)
   fire: boolean;
-  throwHeld: boolean; // release edge throws dynamite
+  throwHeld: boolean; // Q: hold to aim dynamite, release edge throws
+  alt: boolean; // RMB: secondary attack (Shockwave)
   prop: boolean;
-
 }
 
 export function emptyInput(): InputFrame {
-  return { moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, throwHeld: false, prop: false };
+  return { moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, throwHeld: false, alt: false, prop: false };
 }
 
 export const PITCH_MIN = -1.35;
@@ -74,7 +74,8 @@ export class BrowserInput {
     f.moveX = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     f.prop = k.has('Space');
     f.fire = this.lmb;
-    f.throwHeld = this.rmb || k.has('KeyQ');
+    f.throwHeld = k.has('KeyQ');
+    f.alt = this.rmb;
     return f;
   }
 }

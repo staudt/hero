@@ -23,6 +23,8 @@ function dynamiteSvg(cls: string): string {
   return `<svg class="${cls}" viewBox="0 0 48 48"><g transform="rotate(35 24 26)"><rect x="16" y="13" width="16" height="30" rx="3.5" fill="#d92d22" stroke="#5a0f0a" stroke-width="1.6"/><rect x="16" y="20" width="16" height="4" fill="#f0e3c2"/><rect x="16" y="32" width="16" height="4" fill="#f0e3c2"/><rect x="19" y="14.5" width="3" height="27" rx="1.5" fill="#ff7b6e" opacity=".55"/><rect x="21" y="9" width="6" height="5" rx="1" fill="#8d8a92"/><path d="M24 9c0-4 3-4.5 4.5-7.5" fill="none" stroke="#c9a56a" stroke-width="2" stroke-linecap="round"/></g><g transform="translate(35.5 6)"><path d="M0-5.5 1.4-1.4 5.5 0 1.4 1.4 0 5.5-1.4 1.4-5.5 0-1.4-1.4z" fill="#ffd84a"/><circle r="1.6" fill="#fff"/></g></svg>`;
 }
 
+const SVG_SHOCK = `<svg class="hud-alt-icon" viewBox="0 0 48 48" fill="none" stroke="#5fe1ff" stroke-linecap="round"><circle cx="9" cy="24" r="3.4" fill="#5fe1ff" stroke="none"/><path d="M17 15.5a11 11 0 0 1 0 17" stroke-width="3"/><path d="M25 9.5a19 19 0 0 1 0 29" stroke-width="3" opacity=".8"/><path d="M33 4.5a27 27 0 0 1 0 39" stroke-width="3" opacity=".55"/><path d="M40.5 1.5a33 33 0 0 1 0 45" stroke-width="2.4" opacity=".3"/></svg>`;
+
 const SVG_HINT = `<svg class="hud-hint-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h26"/><path d="M8 8c1.5-3.5 5-4.5 8-4.5S22.5 4.5 24 8"/><path d="M16 12v15"/><path d="M10.5 21.5 16 27l5.5-5.5"/></svg>`;
 
 /* ───────── helpers ───────── */
@@ -107,6 +109,11 @@ export class Hud {
   private readonly ammoBox: HTMLElement;
   private readonly ammoCount: HTMLElement;
   private readonly ammoReserve: HTMLElement;
+  private readonly altBox: HTMLElement;
+  private readonly altName: HTMLElement;
+  private readonly altCool: HTMLElement;
+  private readonly altBar: HTMLElement;
+  private altWasCooling = false;
   private readonly dynBox: HTMLElement;
   private readonly dynCount: HTMLElement;
   private readonly hint: HTMLElement;
@@ -209,9 +216,17 @@ export class Hud {
               <span class="hud-ammo-reserve"></span>
             </div>
           </div>
+          <div class="hud-panel hud-alt">
+            <div class="hud-alt-cool"></div>
+            ${SVG_SHOCK}
+            <div class="hud-alt-name"></div>
+            <span class="hud-key hud-key--sm">RMB</span>
+            <div class="hud-alt-bar"><div class="hud-alt-bar-fill"></div></div>
+          </div>
           <div class="hud-panel hud-dyn">
             ${dynamiteSvg('hud-dyn-icon')}
             <div class="hud-dyn-count"></div>
+            <span class="hud-key hud-key--sm">Q</span>
           </div>
         </div>
 
@@ -243,6 +258,10 @@ export class Hud {
     this.ammoBox = q(root, '.hud-ammo');
     this.ammoCount = q(root, '.hud-ammo-count');
     this.ammoReserve = q(root, '.hud-ammo-reserve');
+    this.altBox = q(root, '.hud-alt');
+    this.altName = q(root, '.hud-alt-name');
+    this.altCool = q(root, '.hud-alt-cool');
+    this.altBar = q(root, '.hud-alt-bar-fill');
     this.dynBox = q(root, '.hud-dyn');
     this.dynCount = q(root, '.hud-dyn-count');
     this.hint = q(root, '.hud-hint');
@@ -361,6 +380,22 @@ export class Hud {
       this.dynBox.classList.toggle('empty', s.dynamite <= 0);
     }
 
+    // Alt ability (Shockwave)
+    if (this.changed('altName', s.altName)) this.altName.textContent = s.altName.toUpperCase();
+    const ac = Math.round(Math.min(1, Math.max(0, s.altCooldown)) * 100) / 100;
+    if (this.changed('altCd', ac)) {
+      this.altCool.style.transform = `scaleX(${ac})`;
+      this.altBar.style.transform = `scaleX(${1 - ac})`;
+      const cooling = ac > 0;
+      this.altBox.classList.toggle('cooling', cooling);
+      if (!cooling && this.altWasCooling) {
+        this.altBox.classList.remove('flash');
+        void this.altBox.offsetWidth;
+        this.altBox.classList.add('flash');
+      }
+      this.altWasCooling = cooling;
+    }
+
     // Hint
     const hintKey = s.hint ? `${s.hint.key}\u0000${s.hint.text}` : '';
     if (this.changed('hint', hintKey)) {
@@ -468,7 +503,8 @@ export class Hud {
       { keys: ['W', 'A', 'S', 'D'], desc: 'Move' },
       { keys: ['Mouse'], desc: 'Aim' },
       { keys: ['LMB'], desc: 'Shoot' },
-      { keys: ['RMB', 'Q'], sep: '/', desc: 'Throw dynamite', sub: 'hold to aim, release to throw' },
+      { keys: ['RMB'], desc: 'Shockwave', sub: 'push creatures back, 2s cooldown' },
+      { keys: ['Q'], desc: 'Dynamite', sub: 'hold to aim, release to throw' },
       { keys: ['Space'], desc: 'Propeller', sub: 'hold — spins up before lift' },
       { keys: ['Esc'], desc: 'Pause' },
     ];

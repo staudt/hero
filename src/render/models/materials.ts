@@ -11,7 +11,8 @@ export type MatName =
   | 'wood' | 'woodDark' | 'metalBar' | 'chain' | 'carapace' | 'crystalPurple' | 'crystalAmber'
   | 'crystalTeal' | 'eye' | 'batWing' | 'batBody' | 'warn' | 'black' | 'lanternGlass'
   | 'lanternMetal' | 'rock' | 'bannerRed' | 'white' | 'liftMetal' | 'liftHazard' | 'grate'
-  | 'greyShade' | 'propBlade' | 'propDisc' | 'bone';
+  | 'greyShade' | 'propBlade' | 'propDisc' | 'bone'
+  | 'glove' | 'armorGrey' | 'gunBlack' | 'trimOrange';
 
 interface Def {
   color: number;
@@ -67,6 +68,10 @@ const DEFS: Record<MatName, Def> = {
   propBlade: { color: 0x3a3d45, roughness: 0.45, metalness: 0.5, transparent: true, opacity: 1 },
   propDisc: { color: 0xffa860, emissive: 0xff8a30, emissiveIntensity: 0.6, transparent: true, opacity: 0, doubleSide: true, depthWrite: false },
   bone: { color: 0x2a1a35, roughness: 0.6 },
+  glove: { color: 0x2e2825, roughness: 0.85 },
+  armorGrey: { color: 0x585d68, roughness: 0.5, metalness: 0.5 },
+  gunBlack: { color: 0x17181c, roughness: 0.35, metalness: 0.7 },
+  trimOrange: { color: 0xd9741a, roughness: 0.5, metalness: 0.15 },
 };
 
 const cache = new Map<MatName, THREE.MeshStandardMaterial>();

@@ -7,11 +7,11 @@ export interface InputFrame {
   fire: boolean;
   throwHeld: boolean; // release edge throws dynamite
   prop: boolean;
-  reload: boolean;
+
 }
 
 export function emptyInput(): InputFrame {
-  return { moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, throwHeld: false, prop: false, reload: false };
+  return { moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, throwHeld: false, prop: false };
 }
 
 export const PITCH_MIN = -1.35;
@@ -73,7 +73,6 @@ export class BrowserInput {
     f.moveY = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     f.moveX = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     f.prop = k.has('Space');
-    f.reload = k.has('KeyR');
     f.fire = this.lmb;
     f.throwHeld = this.rmb || k.has('KeyQ');
     return f;

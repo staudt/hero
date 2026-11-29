@@ -5,6 +5,8 @@ import { T } from '../../src/core/tuning';
 import { World } from '../../src/sim/world';
 import { segmentClear } from '../../src/terrain/query';
 import { aimAnglesAt } from '../../src/sim/camera-rig';
+import { WEAPONS } from '../../src/sim/weapon-defs';
+import { computeMods } from '../../src/sim/run';
 
 const DT = 1 / T.simHz;
 
@@ -114,12 +116,27 @@ describe('dynamite', () => {
 });
 
 describe('gun', () => {
-  it('fires, uses ammo and auto-reloads when empty', () => {
+  it('fires at a steady cadence with no reloads (Risk of Rain style)', () => {
     const w = calmWorld();
     const input = { ...emptyInput(), yaw: w.player.yaw, fire: true };
-    run(w, input, 4.0);
-    expect(w.stats.shots).toBeGreaterThan(T.gunMag);
-    expect(w.player.reserve).toBeLessThan(T.gunReserve);
+    const secs = 6;
+    run(w, input, secs);
+    const expected = secs / WEAPONS.pistol.interval;
+    // Never pauses to reload: shot count matches the cadence over a long burst
+    expect(w.stats.shots).toBeGreaterThanOrEqual(Math.floor(expected) - 1);
+    expect(w.stats.shots).toBeLessThanOrEqual(Math.ceil(expected) + 1);
+  });
+
+  it('Hair Trigger raises fire rate and Hollow Points raise damage', () => {
+    const m = computeMods({ trigger: 2, hollow: 1 });
+    expect(m.fireRateMul).toBeCloseTo(1.3);
+    expect(m.damageMul).toBeCloseTo(1.3);
+    const w = new World(11, { mods: m });
+    w.enemies = [];
+    w.godMode = true;
+    const input = { ...emptyInput(), yaw: w.player.yaw, fire: true };
+    run(w, input, 3);
+    expect(w.stats.shots).toBeGreaterThan(Math.floor((3 / WEAPONS.pistol.interval) * 1.2));
   });
 
   it('kills an enemy placed in front of the player', () => {

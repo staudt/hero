@@ -26,7 +26,9 @@ const EDGES: [number, number][] = [
  * Each sign-changing grid edge is owned by the chunk containing its start point,
  * so adjacent chunks never duplicate faces.
  */
-export function meshChunk(field: Field, ci0: number, cj0: number, ck0: number, size: number): ChunkMesh {
+export type Palette = Record<number, [number, number, number]>;
+
+export function meshChunk(field: Field, ci0: number, cj0: number, ck0: number, size: number, palette: Palette = PALETTE): ChunkMesh {
   const vs = field.vs;
   // Cell-vertex cache covers cells [c0-1, c0+size)
   const n = size + 1;
@@ -68,7 +70,7 @@ export function meshChunk(field: Field, ci0: number, cj0: number, ck0: number, s
   const emitQuad = (q: number[], flip: boolean, mat: number, gi: number, gj: number, gk: number) => {
     for (const id of q) if (!cellHas[id]) return;
     const order = flip ? [q[0], q[3], q[2], q[0], q[2], q[1]] : [q[0], q[1], q[2], q[0], q[2], q[3]];
-    const base = PALETTE[mat] ?? PALETTE[MAT.ROCK];
+    const base = palette[mat] ?? palette[MAT.ROCK] ?? PALETTE[MAT.ROCK];
     // Two triangles, each with its own color jitter for a faceted look.
     for (let t = 0; t < 2; t++) {
       const jit = 0.82 + hash3(gi * 2 + t, gj, gk, mat) * 0.3;

@@ -17,7 +17,6 @@ export type GameEvent =
   | { type: 'rescue'; index: number; pos: V }
   | { type: 'pickup'; kind: 'dynamite'; pos: V }
   | { type: 'wave'; level: number; count: number }
-  | { type: 'reload' }
   | { type: 'status'; status: 'playing' | 'won' | 'lost' };
 
 export function v(p: Vector3 | V): V {

@@ -21,7 +21,8 @@ async function boot(page: Page, seed = 42) {
 test('boots without errors and renders the cave', async ({ page }) => {
   const errors = await boot(page);
   const state = await page.evaluate(() => window.__hero.getState());
-  expect(state.seed).toBe(42);
+  expect(state.run.seed).toBe(42);
+  expect(state.run.layer).toBe(0);
   expect(state.status).toBe('playing');
   expect(state.cages.length).toBe(3);
   const stats = await page.evaluate(() => window.__hero.debugStats());
@@ -92,4 +93,71 @@ test('rescuing all miners and reaching the lift wins', async ({ page }) => {
     return h.getState().status;
   });
   expect(status).toBe('won');
+});
+
+test('full run: clear 3 layers with lift-ride upgrades and carry-over', async ({ page }) => {
+  const errors = await boot(page, 7);
+  const r = await page.evaluate(() => {
+    const h = window.__hero;
+    h.godMode(true);
+    const log: any[] = [];
+    let s = h.getState();
+    log.push({ layer: s.run.layer, biome: s.run.biome, depth: s.depth });
+    // Layer 1 -> lift ride
+    h.detonate({ x: s.lift.x, y: s.lift.y + 6, z: s.lift.z }); // raise threat
+    s = h.completeLayer();
+    const choices1 = s.run.choices;
+    const threatBefore = s.threat.value;
+    s = h.pickUpgrade(0);
+    log.push({ layer: s.run.layer, biome: s.run.biome, items: s.run.items, threat: s.threat.value, depth: s.depth });
+    // Layer 2 -> lift ride
+    s = h.completeLayer();
+    const choices2 = s.run.choices;
+    s = h.pickUpgrade(1);
+    log.push({ layer: s.run.layer, biome: s.run.biome, items: s.run.items });
+    // Final layer -> run complete
+    s = h.completeLayer();
+    return { log, choices1, choices2, threatBefore, final: s.status, finalChoices: s.run.choices, rescued: s.run.stats.rescued };
+  });
+  expect(r.log[0]).toMatchObject({ layer: 0, biome: 'mines' });
+  expect(r.choices1).toHaveLength(3);
+  expect(r.log[1]).toMatchObject({ layer: 1, biome: 'caverns' });
+  expect(Object.keys(r.log[1].items)).toHaveLength(1);
+  expect(r.log[1].threat).toBeCloseTo(r.threatBefore, 0);
+  expect(r.log[1].depth).toBeGreaterThan(r.log[0].depth + 100);
+  expect(r.choices2).toHaveLength(3);
+  expect(r.log[2]).toMatchObject({ layer: 2, biome: 'caverns' });
+  expect(r.final).toBe('won');
+  expect(r.finalChoices).toHaveLength(0); // last lift ends the run, no pick
+  expect(r.rescued).toBe(6);
+  await page.waitForTimeout(1200);
+  await expect(page.getByText('Workers Rescued!')).toBeVisible();
+  await page.screenshot({ path: 'test-results/run-complete.png' });
+  expect(errors).toEqual([]);
+});
+
+test('upgrade screen renders 3 clickable cards', async ({ page }) => {
+  await boot(page, 3);
+  await page.evaluate(() => window.__hero.completeLayer());
+  const cards = page.locator('.upg-card');
+  await expect(cards).toHaveCount(3);
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: 'test-results/upgrade.png' });
+  await cards.first().click();
+  const s = await page.evaluate(() => window.__hero.getState());
+  expect(s.run.layer).toBe(1);
+  // Look down the caverns shaft for a visual check of the second biome
+  await page.evaluate(() => {
+    const h = window.__hero;
+    h.godMode(true);
+    const sh = h.world.layout.shaft;
+    h.teleport({ x: sh[1].pos.x + 2, y: sh[1].pos.y + 1, z: sh[1].pos.z + 2 });
+    h.aimAt({ x: sh[4].pos.x, y: sh[4].pos.y, z: sh[4].pos.z });
+    h.setInput({ prop: true });
+    h.step(30);
+  });
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: 'test-results/caverns.png' });
+  await expect(cards).toHaveCount(3); // DOM kept, but hidden
+  await expect(page.locator('.upg')).toBeHidden();
 });

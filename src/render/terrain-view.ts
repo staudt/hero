@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Field } from '../terrain/field';
-import { meshChunk } from '../terrain/surface-nets';
+import { meshChunk, type Palette } from '../terrain/surface-nets';
 
 export const CHUNK = 16;
 
@@ -14,7 +14,10 @@ export class TerrainView {
   private ncy: number;
   private ncz: number;
 
-  constructor(private field: Field) {
+  constructor(
+    private field: Field,
+    private palette?: Palette,
+  ) {
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
@@ -66,7 +69,7 @@ export class TerrainView {
     const a = id % this.ncx;
     const b = Math.floor(id / this.ncx) % this.ncy;
     const c = Math.floor(id / (this.ncx * this.ncy));
-    const m = meshChunk(this.field, a * CHUNK, b * CHUNK, c * CHUNK, CHUNK);
+    const m = meshChunk(this.field, a * CHUNK, b * CHUNK, c * CHUNK, CHUNK, this.palette);
     const old = this.meshes[id];
     if (m.triCount === 0) {
       if (old) {

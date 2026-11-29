@@ -52,15 +52,33 @@ function chamber(c: Vector3, r: number, ry: number, floorDrop: number): Shape {
   };
 }
 
-export function generateLayer(seed: number, depthTop = 100): Layer {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const layer = tryGenerate(seed, attempt, depthTop);
-    if (layer.layout.solvable) return layer;
-  }
-  return tryGenerate(seed, 0, depthTop);
+/** Biome knobs the generator understands (a Biome from sim/run satisfies this). */
+export interface GenParams {
+  dirtThreshold: number;
+  crystalCount: number;
+  /** Weights for [purple, amber, teal]. */
+  crystalWeights: [number, number, number];
+  bats: number;
+  extraSpiders: number;
 }
 
-function tryGenerate(seed: number, attempt: number, depthTop: number): Layer {
+export const DEFAULT_GEN: GenParams = {
+  dirtThreshold: 0.22,
+  crystalCount: 40,
+  crystalWeights: [0.6, 0.15, 0.25],
+  bats: 4,
+  extraSpiders: 0,
+};
+
+export function generateLayer(seed: number, depthTop = 100, gen: GenParams = DEFAULT_GEN, layerIndex = 0): Layer {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const layer = tryGenerate(seed, attempt, depthTop, gen, layerIndex);
+    if (layer.layout.solvable) return layer;
+  }
+  return tryGenerate(seed, 0, depthTop, gen, layerIndex);
+}
+
+function tryGenerate(seed: number, attempt: number, depthTop: number, gen: GenParams, layerIndex: number): Layer {
   const rng = new Rng(seed * 7919 + attempt * 104729 + 1);
   const noise = new Noise3(Math.floor(rng.next() * 1e9));
   const matNoise = new Noise3(Math.floor(rng.next() * 1e9));
@@ -181,7 +199,7 @@ function tryGenerate(seed: number, attempt: number, depthTop: number): Layer {
     }
     let mat: number = MAT.ROCK;
     const mn = matNoise.get(x * 0.07, y * 0.07, z * 0.07);
-    if (mn > 0.22) mat = MAT.DIRT;
+    if (mn > gen.dirtThreshold) mat = MAT.DIRT;
     for (const p of plugs) {
       const radial = Math.hypot(x - p.pos.x, z - p.pos.z) - p.radius;
       const dp = -Math.max(radial, Math.abs(y - p.pos.y) - p.half);
@@ -217,12 +235,12 @@ function tryGenerate(seed: number, attempt: number, depthTop: number): Layer {
 
   const enemies: { kind: EnemyKind; pos: Vector3 }[] = [];
   chambers.forEach((c, idx) => {
-    const count = 1 + idx; // deeper chambers are guarded harder
+    const count = 1 + idx + gen.extraSpiders + Math.floor(layerIndex / 2); // deeper = guarded harder
     for (let e = 0; e < count; e++) {
       enemies.push({ kind: 'spider', pos: floorBelow(c.center.clone().add(new Vector3(rng.range(-3, 3), 0, rng.range(-3, 3))), 0.6) });
     }
   });
-  for (let b = 0; b < 4; b++) {
+  for (let b = 0; b < gen.bats + layerIndex; b++) {
     const s = shaft[rng.int(2, shaft.length - 2)];
     enemies.push({ kind: 'bat', pos: s.pos.clone().add(new Vector3(rng.range(-2, 2), rng.range(-2, 2), rng.range(-2, 2))) });
   }
@@ -243,12 +261,13 @@ function tryGenerate(seed: number, attempt: number, depthTop: number): Layer {
     const h = wallHit(c.center.clone().add(new Vector3(0, 1, 0)), 8);
     if (h) lanterns.push({ pos: h.point.clone().addScaledVector(h.normal, 0.2), normal: h.normal });
   }
-  for (let n = 0; n < 40; n++) {
+  for (let n = 0; n < gen.crystalCount; n++) {
     const s = shaft[rng.int(0, shaft.length - 1)];
     const h = wallHit(s.pos.clone().add(new Vector3(0, rng.range(-4, 4), 0)), 16);
     if (!h) continue;
-    const depthT = 1 - h.point.y / CY;
-    const color = rng.chance(0.15) ? 'amber' : rng.chance(depthT * 0.7) ? 'teal' : 'purple';
+    const [wp, wa, wt] = gen.crystalWeights;
+    const roll = rng.next() * (wp + wa + wt);
+    const color = roll < wp ? 'purple' : roll < wp + wa ? 'amber' : 'teal';
     crystals.push({ pos: h.point.clone(), normal: h.normal, color, scale: rng.range(0.6, 1.6) });
   }
 

@@ -21,8 +21,34 @@ export function installTestApi(game: Game) {
     get world() {
       return game.world;
     },
+    /** Start a new run (layer 1) with this seed. */
     loadLayer(seed: number) {
       game.newRun(seed);
+      return api.getState();
+    },
+    newRun(seed: number) {
+      game.newRun(seed);
+      return api.getState();
+    },
+    /** Cheat through the current layer: free every cage and step onto the lift. */
+    completeLayer() {
+      const w = game.world;
+      const pl = w.player;
+      for (const c of w.cages) {
+        pl.pos.set(c.pos.x, c.pos.y + 1, c.pos.z);
+        pl.vel.set(0, 0, 0);
+        game.step(1 / T.simHz);
+      }
+      pl.pos.set(w.lift.x, w.lift.y + 1, w.lift.z);
+      pl.vel.set(0, 0, 0);
+      game.step(1 / T.simHz);
+      return api.getState();
+    },
+    /** Pick upgrade choice i (0..2) on the lift-ride screen. */
+    pickUpgrade(i = 0) {
+      const c = game.pendingChoices[i];
+      if (!c) throw new Error('No upgrade choice pending');
+      game.chooseUpgrade(c.id);
       return api.getState();
     },
     pause() {
@@ -52,6 +78,15 @@ export function installTestApi(game: Game) {
       return {
         seed: w.seed,
         tick: w.tick,
+        run: {
+          seed: game.run.seed,
+          layer: game.run.layerIndex,
+          biome: w.biome.id,
+          items: { ...game.run.items },
+          choices: game.pendingChoices.map((c) => c.id),
+          stats: { ...game.run.stats },
+        },
+        mods: { ...w.mods },
         time: +w.time.toFixed(3),
         status: w.status,
         player: {
@@ -62,8 +97,7 @@ export function installTestApi(game: Game) {
           alive: p.alive,
           grounded: p.grounded,
           rpm: +p.rpm.toFixed(3),
-          ammo: p.ammo,
-          reserve: p.reserve,
+          weapon: p.weapon,
           dynamite: p.dynamite,
           yaw: p.yaw,
           pitch: p.pitch,
@@ -93,7 +127,7 @@ export function installTestApi(game: Game) {
       const w = game.world;
       for (const e of w.enemies) e.hurt(99999, e.pos, w.enemyCtx);
     },
-    detonate(p: V, r: number = T.dynamiteRadius) {
+    detonate(p: V, r: number = game.world.mods.blastRadius) {
       game.world.detonate(vec(p), r);
     },
     sampleDensity(p: V) {

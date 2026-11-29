@@ -968,3 +968,13 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Unlimited-ammo weapon label (Risk of Rain style cadence, no reloads) */
+.hud-ammo-count.hud-weapon-name {
+  font-size: 1.15em;
+  letter-spacing: 0.08em;
+}
+.hud-ammo-count.hud-weapon-name + .hud-ammo-reserve {
+  font-size: 1.4em;
+  opacity: 0.8;
+}

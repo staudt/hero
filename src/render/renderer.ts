@@ -22,6 +22,7 @@ import {
   createSpider,
 } from './models';
 import { TerrainView } from './terrain-view';
+import { MAT } from '../terrain/field';
 
 type HeroModel = ReturnType<typeof createHero>;
 type EnemyModel = ReturnType<typeof createSpider> | ReturnType<typeof createBat>;
@@ -54,6 +55,8 @@ export class GameRenderer {
   private lanternLights: THREE.PointLight[] = [];
   private headlamp: THREE.SpotLight;
   private depthGlow: THREE.PointLight;
+  private hemi: THREE.HemisphereLight;
+  private heroFill: THREE.PointLight;
   private arc: THREE.Line;
   private arcMarker: THREE.Mesh;
   private rig: Rig = { cam: new THREE.Vector3(), dir: new THREE.Vector3(), pivot: new THREE.Vector3() };
@@ -71,6 +74,7 @@ export class GameRenderer {
     this.scene.fog = new THREE.FogExp2(0x0e0818, 0.026);
 
     const hemi = new THREE.HemisphereLight(0x7a5aa8, 0x1a0c10, 0.75);
+    this.hemi = hemi;
     this.scene.add(hemi);
     const amb = new THREE.AmbientLight(0x2a1c40, 0.25);
     this.scene.add(amb);
@@ -85,7 +89,10 @@ export class GameRenderer {
     }
     this.headlamp = new THREE.SpotLight(0xfff0d8, 30, 32, 0.55, 0.6, 1.4);
     this.scene.add(this.headlamp, this.headlamp.target);
-    this.depthGlow = new THREE.PointLight(0x39e0d0, 60, 60, 1.2);
+    // Short-range fill from behind the camera so the hero isn't a silhouette against the headlamp
+    this.heroFill = new THREE.PointLight(0xffe2c4, 7, 7, 1.6);
+    this.scene.add(this.heroFill);
+    this.depthGlow = new THREE.PointLight(0x39e0d0, 22, 45, 1.4);
     this.scene.add(this.depthGlow);
 
     this.scene.add(this.levelGroup);
@@ -126,7 +133,15 @@ export class GameRenderer {
   setWorld(world: World) {
     this.clearLevel();
     this.world = world;
-    this.terrain = new TerrainView(world.field);
+    const b = world.biome;
+    const pal = b.palette;
+    this.terrain = new TerrainView(world.field, { [MAT.DIRT]: pal.dirt, [MAT.ROCK]: pal.rock, [MAT.BEDROCK]: pal.bedrock });
+    (this.scene.fog as THREE.FogExp2).color.setHex(b.fog);
+    (this.scene.fog as THREE.FogExp2).density = b.fogDensity;
+    this.hemi.color.setHex(b.hemiSky);
+    this.depthGlow.color.setHex(b.depthGlow);
+    const ringScale = world.mods.blastRadius / T.dynamiteRadius;
+    this.arcMarker.scale.setScalar(ringScale);
     this.levelGroup.add(this.terrain.group);
     this.fx = new Fx(this.scene, (x, y, z) => world.field.sample(x, y, z));
 
@@ -173,7 +188,8 @@ export class GameRenderer {
     this.lift = createLift();
     this.lift.root.position.copy(world.lift);
     this.levelGroup.add(this.lift.root);
-    this.depthGlow.position.copy(world.lift).add(new THREE.Vector3(0, 4, 0));
+    // Glow from deep below the lift so the shaft bottom reads as "deeper", without blowing out the lift itself
+    this.depthGlow.position.copy(world.lift).add(new THREE.Vector3(0, 9, 0));
   }
 
   private clearLevel() {
@@ -214,6 +230,8 @@ export class GameRenderer {
       this.camera.position.z += (Math.random() - 0.5) * s;
     }
     this.camera.lookAt(tmpV.copy(this.rig.cam).add(this.rig.dir));
+    // Place the fill between camera and hero, slightly above
+    this.heroFill.position.copy(this.rig.cam).lerp(playerPos, 0.35).y += 1.2;
 
     // Hero
     const p = w.player;

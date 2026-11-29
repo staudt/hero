@@ -10,9 +10,17 @@ import { raycast } from '../terrain/query';
 import { createEnemy, ThreatDirector } from './enemies';
 import type { Enemy, EnemyCtx, EnemyKind } from './enemies/types';
 import { Player, updatePlayer } from './player';
+import { biomeFor, computeMods, type Biome, type Carry, type Mods } from './run';
 import { updateDynamites, updateWeapons, type Dynamite } from './weapons';
 
 export type Status = 'playing' | 'won' | 'lost';
+
+export interface WorldOptions {
+  layerIndex?: number;
+  biome?: Biome;
+  mods?: Mods;
+  carry?: Carry;
+}
 
 export interface Cage {
   index: number;
@@ -53,15 +61,34 @@ export class World {
   private events: GameEvent[] = [];
   readonly enemyCtx: EnemyCtx;
 
-  constructor(seed: number, layerIndex = 0) {
+  readonly biome: Biome;
+  readonly mods: Mods;
+
+  constructor(seed: number, opts: WorldOptions = {}) {
     this.seed = seed;
+    const layerIndex = opts.layerIndex ?? 0;
     this.layerIndex = layerIndex;
-    const layer = generateLayer(seed, 100 + layerIndex * 128);
+    this.biome = opts.biome ?? biomeFor(layerIndex);
+    this.mods = opts.mods ?? computeMods();
+    const layer = generateLayer(seed, 100 + layerIndex * 128, this.biome, layerIndex);
     this.field = layer.field;
     this.layout = layer.layout;
     this.rng = new Rng(seed ^ 0x5eed);
 
-    this.player.spawnAt(this.layout.spawn);
+    const pl = this.player;
+    pl.spawnAt(this.layout.spawn);
+    pl.maxHp = this.mods.maxHp;
+    pl.hp = pl.maxHp;
+    pl.dynamite = this.mods.dynamitePerLayer;
+    const c = opts.carry;
+    if (c) {
+      // Patch up between layers: heal half of what's missing, refill dynamite to the per-layer stock
+      pl.hp = Math.min(pl.maxHp, c.hp + (pl.maxHp - c.hp) * 0.5);
+      pl.lives = c.lives;
+      pl.dynamite = Math.max(c.dynamite, this.mods.dynamitePerLayer);
+      this.director.threat = c.threat;
+      this.director.level = c.threatLevel;
+    }
     // Face toward the shaft center from the spawn
     const s0 = this.layout.shaft[1]?.pos ?? this.layout.spawn;
     this.player.yaw = Math.atan2(-(s0.x - this.layout.spawn.x), -(s0.z - this.layout.spawn.z));
@@ -150,6 +177,7 @@ export class World {
       if (dx * dx + dz * dz < T.rescueRadius * T.rescueRadius && Math.abs(dy) < 2.2) {
         c.freed = true;
         this.director.onRescue();
+        if (this.mods.healOnRescue > 0) p.hp = Math.min(p.maxHp, p.hp + this.mods.healOnRescue);
         p.checkpoint.copy(c.pos).y += 1.1;
         this.emit({ type: 'rescue', index: c.index, pos: v(c.pos) });
       }
@@ -261,16 +289,27 @@ export class World {
     const p = this.player;
     p.pos.copy(p.checkpoint);
     p.vel.set(0, 0, 0);
-    p.hp = T.playerMaxHp;
+    p.hp = p.maxHp;
     p.alive = true;
     p.invuln = 2;
     p.rpm = 0;
     p.dynamite = Math.max(p.dynamite, 2);
-    if (p.ammo + p.reserve < T.gunMag * 2) p.reserve = T.gunMag * 2;
     // Clear creatures camping the checkpoint
     for (const e of this.enemies) {
       if (e.alive && e.pos.distanceTo(p.pos) < 6) e.hurt(9999, p.pos, this.enemyCtx);
     }
+  }
+
+  /** State the player takes down the lift to the next layer. */
+  carry(): Carry {
+    const p = this.player;
+    return {
+      hp: p.hp,
+      lives: p.lives,
+      dynamite: p.dynamite,
+      threat: this.director.threat,
+      threatLevel: this.director.level,
+    };
   }
 
   /** Compact deterministic snapshot hash for tests. */
@@ -281,7 +320,7 @@ export class World {
       h = Math.imul(h, 16777619);
     };
     const p = this.player;
-    mix(p.pos.x); mix(p.pos.y); mix(p.pos.z); mix(p.hp); mix(p.ammo); mix(p.dynamite);
+    mix(p.pos.x); mix(p.pos.y); mix(p.pos.z); mix(p.hp); mix(p.fireCd); mix(p.dynamite);
     mix(this.director.threat);
     for (const e of this.enemies) { mix(e.id); mix(e.pos.x); mix(e.pos.y); mix(e.pos.z); mix(e.hp); }
     for (const d of this.dynamites) { mix(d.pos.x); mix(d.pos.y); mix(d.pos.z); }

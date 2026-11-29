@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import type { InputFrame } from '../core/input';
 import { T } from '../core/tuning';
 import { collideSphere, type Contact } from '../terrain/query';
+import type { WeaponId } from './weapon-defs';
 import type { World } from './world';
 
 export class Player {
@@ -9,6 +10,7 @@ export class Player {
   vel = new Vector3();
   yaw = 0;
   pitch = 0;
+  maxHp: number = T.playerMaxHp;
   hp: number = T.playerMaxHp;
   lives: number = T.playerLives;
   invuln = 0;
@@ -24,9 +26,7 @@ export class Player {
   airT = 0;
 
   // Weapons
-  ammo: number = T.gunMag;
-  reserve: number = T.gunReserve;
-  reloadT = 0; // >0 while reloading (counts down)
+  weapon: WeaponId = 'pistol';
   fireCd = 0;
   dynamite: number = T.dynamiteStart;
   throwHeldPrev = false;
@@ -68,13 +68,14 @@ export function updatePlayer(world: World, input: InputFrame, dt: number) {
   }
 
   // --- Propeller ---
+  const mods = world.mods;
   p.propHeld = input.prop;
-  if (input.prop) p.rpm = Math.min(1, p.rpm + dt / T.propSpinUp);
+  if (input.prop) p.rpm = Math.min(1, p.rpm + dt / mods.spinUp);
   else p.rpm = Math.max(0, p.rpm - dt / T.propSpinDown);
 
   let thrust = 0;
   if (input.prop) {
-    if (p.rpm >= 1) thrust = T.propThrust;
+    if (p.rpm >= 1) thrust = mods.thrust;
   } else if (p.rpm > 0 && !p.grounded) {
     // Winding-down prop still bites the air: slow, controllable descent.
     thrust = T.gravity * T.propCoastThrust * p.rpm;
@@ -85,7 +86,7 @@ export function updatePlayer(world: World, input: InputFrame, dt: number) {
   const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
   wish.set(fx * input.moveY + rx * input.moveX, 0, fz * input.moveY + rz * input.moveX);
   if (wish.lengthSq() > 1) wish.normalize();
-  const speed = p.grounded ? T.groundSpeed : T.airSpeed;
+  const speed = (p.grounded ? T.groundSpeed : T.airSpeed) * mods.moveMul;
   const accel = p.grounded ? T.groundAccel : T.airAccel;
   const tx = wish.x * speed, tz = wish.z * speed;
   p.vel.x = approach(p.vel.x, tx, accel * dt);

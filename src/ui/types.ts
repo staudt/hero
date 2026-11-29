@@ -8,11 +8,10 @@ export interface HudState {
   depth: number;
   /** 0 at layer top, 1 at layer bottom. */
   depthProgress: number;
-  ammo: number;
-  reserve: number;
-  reloading: boolean;
-  /** 0..1 reload progress. */
-  reloadT: number;
+  /** Equipped weapon display name. Ammo is unlimited (Risk of Rain style cadence). */
+  weaponName: string;
+  /** 0..1 shot cooldown remaining; only non-zero for slow, heavy weapons (shown as a ring). */
+  weaponCooldown: number;
   dynamite: number;
   threat: number;
   /** Number of waves triggered so far. */

@@ -337,13 +337,11 @@ export class Hud {
     // Crosshair
     const hit = s.hitMarker > 0;
     if (this.changed('hit', hit)) this.crossHit.classList.toggle('on', hit);
-    if (this.changed('reloading', s.reloading)) {
-      this.crossReload.classList.toggle('on', s.reloading);
-      this.ammoBox.classList.toggle('reloading', s.reloading);
-    }
-    if (s.reloading) {
-      const rt = Math.round(Math.min(1, Math.max(0, s.reloadT)) * 200) / 200;
-      if (this.changed('reloadT', rt)) {
+    const cooling = s.weaponCooldown > 0;
+    if (this.changed('cooling', cooling)) this.crossReload.classList.toggle('on', cooling);
+    if (cooling) {
+      const rt = Math.round((1 - Math.min(1, Math.max(0, s.weaponCooldown))) * 200) / 200;
+      if (this.changed('cooldownT', rt)) {
         const C = 2 * Math.PI * 21;
         this.crossReloadArc.style.strokeDashoffset = String(C * (1 - rt));
       }
@@ -351,11 +349,11 @@ export class Hud {
     if (this.changed('aimThrow', s.aimingThrow)) this.crossDyn.classList.toggle('on', s.aimingThrow);
 
     // Ammo / dynamite
-    if (this.changed('ammo', s.ammo)) {
-      this.ammoCount.textContent = String(s.ammo);
-      this.ammoBox.classList.toggle('empty', s.ammo <= 0);
+    if (this.changed('weapon', s.weaponName)) {
+      this.ammoCount.textContent = s.weaponName.toUpperCase();
+      this.ammoCount.classList.add('hud-weapon-name');
+      this.ammoReserve.textContent = '∞';
     }
-    if (this.changed('reserve', s.reserve)) this.ammoReserve.textContent = `/ ${s.reserve}`;
     if (this.changed('dyn', s.dynamite)) {
       this.dynCount.textContent = '';
       this.dynCount.appendChild(el('i', undefined, '×'));
@@ -472,7 +470,6 @@ export class Hud {
       { keys: ['LMB'], desc: 'Shoot' },
       { keys: ['RMB', 'Q'], sep: '/', desc: 'Throw dynamite', sub: 'hold to aim, release to throw' },
       { keys: ['Space'], desc: 'Propeller', sub: 'hold — spins up before lift' },
-      { keys: ['R'], desc: 'Reload' },
       { keys: ['Esc'], desc: 'Pause' },
     ];
     const grid = el('div', 'hud-panel hud-controls');

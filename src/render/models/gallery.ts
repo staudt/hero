@@ -63,6 +63,8 @@ interface Item {
   focusDist: number;
   focusY: number;
   tick?: (dt: number, time: number) => void;
+  /** No turntable spin. */
+  still?: boolean;
 }
 const items: Item[] = [];
 let cursor = 0;
@@ -83,33 +85,48 @@ function add(name: string, obj: THREE.Object3D, width: number, opts: Partial<Ite
     focusDist: opts.focusDist ?? Math.max(5, width * 1.7),
     focusY: opts.focusY ?? 1.1,
     tick: opts.tick,
+    still: opts.still,
   };
   items.push(item);
   return item;
 }
 
 // hero
+// ?focus=hero  frames the hero large (others hidden, no turntable).
+//   &view=back|front|side|left   camera (key V cycles); &zoom=0.6 &ty=1.3 &tz=-0.5 adjust framing
+//   &pose=idle|walk|air|fire|throw   fixed pose (key P cycles; default cycles automatically)
+const params = new URLSearchParams(location.search);
+const heroFocus = params.get('focus') === 'hero';
+const HERO_POSES = ['idle', 'walk', 'air', 'fire', 'throw'] as const;
+const HERO_VIEWS = ['back', 'front', 'side', 'left'] as const;
+let heroPose: string | null = HERO_POSES.includes(params.get('pose') as never) ? params.get('pose') : null;
+let heroView: (typeof HERO_VIEWS)[number] = HERO_VIEWS.includes(params.get('view') as never)
+  ? (params.get('view') as (typeof HERO_VIEWS)[number])
+  : 'back';
+let heroItem: Item | null = null;
 {
   const hero = createHero();
   const s: HeroUpdate = { propRpm: 0, speed: 0, airborne: false, pitch: 0, firing: 0, aimingThrow: false };
   let nextShot = 0;
-  add('hero', hero.root, 2.6, {
+  heroItem = add('hero', hero.root, 2.6, {
     focusY: 1.2,
+    still: heroFocus,
     tick(dt, time) {
-      const ph = Math.floor(time / 2.5) % 4;
-      s.propRpm = ph === 2 ? 1 : ph === 1 ? 0.2 : 0.05;
-      s.speed = ph === 1 ? 4 : 0;
-      s.airborne = ph === 2;
-      s.aimingThrow = ph === 3;
-      s.pitch = Math.sin(time * 0.9) * 0.5;
-      if (time > nextShot && (ph === 0 || ph === 2)) {
+      const pose = heroPose ?? HERO_POSES[Math.floor(time / 3) % HERO_POSES.length];
+      s.propRpm = pose === 'air' ? 1 : pose === 'walk' ? 0.2 : 0.05;
+      s.speed = pose === 'walk' ? 4 : 0;
+      s.airborne = pose === 'air';
+      s.aimingThrow = pose === 'throw';
+      s.pitch = heroPose ? 0.08 : Math.sin(time * 0.9) * 0.4;
+      if (time > nextShot && (pose === 'fire' || pose === 'air')) {
         s.firing = 1;
-        nextShot = time + 0.45;
+        nextShot = time + 0.5;
       }
       s.firing = Math.max(0, s.firing - dt * 6);
       hero.update(dt, s);
     },
   });
+  if (heroFocus) heroItem.pivot.rotation.y = 0; // face -Z, camera orbits instead
 }
 
 // spider
@@ -298,6 +315,40 @@ camera.position.copy(all.pos);
 controls.target.copy(all.target);
 controls.update();
 
+/** Hero close-ups: behind-right over the shoulder (gameplay camera), front, side. */
+function heroCamera(view: (typeof HERO_VIEWS)[number]): { pos: THREE.Vector3; target: THREE.Vector3 } {
+  const hx = heroItem ? heroItem.pivot.position.x : 0;
+  const ty = params.get('ty') ? Number(params.get('ty')) : 1.25;
+  const target = new THREE.Vector3(hx, ty, params.get('tz') ? Number(params.get('tz')) : -0.2);
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  // fit ~2.5m of height and ~1.8m of width
+  const zoom = Number(params.get('zoom')) || 1;
+  const dist = Math.max(1.3 / Math.tan(vfov / 2), 0.95 / Math.tan(hfov / 2)) * zoom;
+  const dir = view === 'front' ? new THREE.Vector3(-0.3, 0.12, -0.95) : view === 'side' ? new THREE.Vector3(1, 0.08, 0.05) : view === 'left' ? new THREE.Vector3(-1, 0.08, -0.1) : new THREE.Vector3(0.38, 0.2, 0.9);
+  return { pos: target.clone().addScaledVector(dir.normalize(), dist), target };
+}
+const heroFillOffset = new THREE.Vector3(-1.5, 2, 0);
+const heroFill = new THREE.DirectionalLight(0xffffff, 2.2); // camera-side key light for close-ups
+if (heroFocus) {
+  scene.add(heroFill, heroFill.target);
+  for (const it of items) it.pivot.visible = it === heroItem;
+  const v = heroCamera(heroView);
+  camera.position.copy(v.pos);
+  controls.target.copy(v.target);
+  controls.update();
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'v' || e.key === 'V') {
+      heroView = HERO_VIEWS[(HERO_VIEWS.indexOf(heroView) + 1) % HERO_VIEWS.length];
+      const c = heroCamera(heroView);
+      goTo(c.pos, c.target);
+    } else if (e.key === 'p' || e.key === 'P') {
+      const i = heroPose ? HERO_POSES.indexOf(heroPose as never) : -1;
+      heroPose = HERO_POSES[(i + 1) % HERO_POSES.length];
+    }
+  });
+}
+
 let focus = -1;
 function setFocus(i: number): void {
   if (i < 0) {
@@ -340,7 +391,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
   for (const it of items) {
-    it.pivot.rotation.y += dt * 0.35;
+    if (!it.still) it.pivot.rotation.y += dt * 0.35;
     it.tick?.(dt, time);
   }
   if (tween) {
@@ -351,7 +402,17 @@ renderer.setAnimationLoop(() => {
     if (tween.t >= 1) tween = null;
   }
   controls.update();
+  if (heroFocus) {
+    heroFill.position.copy(camera.position).add(heroFillOffset);
+    heroFill.target.position.copy(controls.target);
+  }
   composer.render();
 });
 
-(window as unknown as { __gallery: unknown }).__gallery = { items, setFocus, camera, controls };
+(window as unknown as { __gallery: unknown }).__gallery = {
+  items,
+  setFocus,
+  camera,
+  controls,
+  setHeroPose: (p: string | null) => (heroPose = p),
+};

@@ -27,14 +27,7 @@ export const T = {
   maxRise: 7.5,
   maxFall: 20,
 
-  // Gun
-  gunDamage: 25,
-  gunFireInterval: 0.18,
-  gunMag: 12,
-  gunReserve: 144,
-  gunReload: 1.2,
-  gunRange: 60,
-  gunChipRadius: 0.9, // dirt only
+  // Gun: see sim/weapon-defs.ts (fixed cadence, unlimited ammo)
 
   // Dynamite
   dynamiteStart: 3,

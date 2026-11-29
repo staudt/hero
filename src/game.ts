@@ -9,6 +9,10 @@ import { aimDir } from './sim/camera-rig';
 import { World } from './sim/world';
 import { Hud } from './ui/hud';
 import type { HudState, ScreenStats } from './ui/types';
+import { Waypoints, type Waypoint } from './ui/waypoints';
+import { LayerBadge, UpgradeScreen } from './ui/run-ui';
+import { biomeFor, ITEMS, LAYERS, Run, type Carry, type ItemId } from './sim/run';
+import { COOLDOWN_RING_MIN, WEAPONS } from './sim/weapon-defs';
 
 export interface GameOptions {
   seed: number;
@@ -35,6 +39,11 @@ export class Game {
   private everFlew = false;
   private lastStatus = 'playing';
   private fps = 60;
+  private readonly waypoints: Waypoints;
+  private wpList: Waypoint[] = [];
+  private readonly badge: LayerBadge;
+  private readonly upgrade: UpgradeScreen;
+  run!: Run;
 
   constructor(container: HTMLElement, hudRoot: HTMLElement, opts: GameOptions) {
     this.test = opts.test;
@@ -49,6 +58,9 @@ export class Game {
       },
       onResume: () => this.start(),
     });
+    this.waypoints = new Waypoints(hudRoot);
+    this.badge = new LayerBadge(hudRoot);
+    this.upgrade = new UpgradeScreen(hudRoot);
     this.loop = new FixedLoop(T.simHz, (dt) => this.step(dt), (a, fdt) => this.frame(a, fdt));
     this.newRun(this.seed);
 
@@ -81,9 +93,20 @@ export class Game {
     this.loop.start();
   }
 
+  /** Start a fresh dive at layer 1. */
   newRun(seed: number) {
     this.seed = seed;
-    this.world = new World(seed);
+    this.run = new Run(seed);
+    this.upgrade?.hide();
+    this.everFlew = false;
+    this.loadLayer(0);
+  }
+
+  /** Build the World for a layer of the current run, optionally carrying the player over. */
+  loadLayer(index: number, carry?: Carry) {
+    const run = this.run;
+    run.layerIndex = index;
+    this.world = new World(run.layerSeed(index), { layerIndex: index, biome: run.biome, mods: run.mods, carry });
     this.renderer.setWorld(this.world);
     this.prevPos.copy(this.world.player.pos);
     this.renderPos.copy(this.world.player.pos);
@@ -91,9 +114,39 @@ export class Game {
     f.yaw = this.world.player.yaw;
     f.pitch = -0.15;
     this.testInput = { ...emptyInput(), yaw: this.world.player.yaw, pitch: -0.15 };
-    this.everFlew = false;
     this.lastStatus = 'playing';
     this.world.drainEvents();
+    this.hud.toast(`Layer ${index + 1} / ${LAYERS} — ${run.biome.name}`, 'info');
+  }
+
+  /** Choices offered on the current lift ride (empty when not choosing). */
+  get pendingChoices() {
+    return this.upgrade.open ? this.upgrade.choices : [];
+  }
+
+  /** Apply an upgrade and ride the lift down to the next layer. */
+  chooseUpgrade(id: ItemId) {
+    if (this.upgrade.open) {
+      this.upgrade.pick(id); // routes back here via the screen callback
+      return;
+    }
+    const w = this.world;
+    this.run.addLayerStats({ time: w.time, kills: w.stats.kills, blasts: w.stats.blasts, rescued: w.minersFreed });
+    this.run.pick(id);
+    this.loadLayer(this.run.layerIndex + 1, w.carry());
+    this.hud.toast(`${ITEMS[id].icon} ${ITEMS[id].name} — ${ITEMS[id].desc}`, 'good');
+    this.start();
+  }
+
+  private beginLiftRide() {
+    const run = this.run;
+    if (!this.test) document.exitPointerLock?.();
+    this.loop.paused = !this.test;
+    const choices = run.rollChoices();
+    const nextBiome = biomeFor(run.layerIndex + 1);
+    this.upgrade.show(choices, { layer: run.layerIndex + 1, layers: LAYERS, biome: nextBiome.name }, run.items, (id) =>
+      this.chooseUpgrade(id),
+    );
   }
 
   start() {
@@ -142,7 +195,12 @@ export class Game {
     const st = this.world.status;
     if (st !== this.lastStatus) {
       this.lastStatus = st;
-      if (st === 'won' || st === 'lost') {
+      if (st === 'won' && !this.run.isFinal) {
+        // Layer cleared: ride the lift down and pick an upgrade
+        this.hud.toast('Layer cleared — lift descending…', 'good');
+        if (this.test) this.beginLiftRide();
+        else setTimeout(() => this.beginLiftRide(), 700);
+      } else if (st === 'won' || st === 'lost') {
         setTimeout(() => {
           if (!this.test) document.exitPointerLock?.();
           this.hud.showScreen(st, this.screenStats());
@@ -153,14 +211,15 @@ export class Game {
 
   screenStats(): ScreenStats {
     const w = this.world;
+    const r = this.run.stats;
     return {
-      time: w.time,
-      minersFreed: w.minersFreed,
-      minersTotal: w.cages.length,
-      kills: w.stats.kills,
-      blasts: w.stats.blasts,
+      time: r.time + w.time,
+      minersFreed: r.rescued + w.minersFreed,
+      minersTotal: LAYERS * w.cages.length,
+      kills: r.kills + w.stats.kills,
+      blasts: r.blasts + w.stats.blasts,
       depth: Math.round(w.depthAt(w.player.pos.y)),
-      seed: w.seed,
+      seed: this.run.seed,
     };
   }
 
@@ -172,6 +231,30 @@ export class Game {
     const inp = this.test ? this.testInput : this.input.frame;
     this.renderer.render(frameDt, this.renderPos, inp.yaw, inp.pitch);
     this.hud.update(this.hudState(frameDt));
+    this.updateWaypoints();
+    const s = this.hud.screen;
+    this.badge.update(
+      (s === 'none' || s === 'paused') && !this.upgrade.open,
+      this.run.layerIndex,
+      LAYERS,
+      this.run.biome.name,
+      this.run.items,
+      ITEMS,
+    );
+  }
+
+  private updateWaypoints() {
+    const w = this.world;
+    const list = this.wpList;
+    list.length = 0;
+    for (const c of w.cages) {
+      if (c.freed) continue;
+      list.push({ id: `cage${c.index}`, kind: 'cage', world: new THREE.Vector3(c.pos.x, c.pos.y + 3, c.pos.z), active: true });
+    }
+    list.push({ id: 'lift', kind: 'lift', world: new THREE.Vector3(w.lift.x, w.lift.y + 3.5, w.lift.z), active: w.allFreed });
+    const s = this.hud.screen;
+    this.waypoints.visible = s === 'none' || s === 'paused';
+    this.waypoints.update(this.renderer.camera, list, w.player.pos);
   }
 
   private hudState(dt: number): HudState {
@@ -185,15 +268,13 @@ export class Game {
     }
     return {
       hp: Math.ceil(p.hp),
-      maxHp: T.playerMaxHp,
+      maxHp: p.maxHp,
       lives: p.lives,
       maxLives: T.playerLives,
       depth: Math.round(w.depthAt(p.pos.y)),
       depthProgress: 1 - p.pos.y / w.field.sizeY,
-      ammo: p.ammo,
-      reserve: p.reserve,
-      reloading: p.reloadT > 0,
-      reloadT: p.reloadT > 0 ? 1 - p.reloadT / T.gunReload : 0,
+      weaponName: WEAPONS[p.weapon].name,
+      weaponCooldown: WEAPONS[p.weapon].interval >= COOLDOWN_RING_MIN ? p.fireCd / (WEAPONS[p.weapon].interval / w.mods.fireRateMul) : 0,
       dynamite: p.dynamite,
       threat: d.threat,
       threatLevel: d.level,
@@ -216,6 +297,10 @@ export class Game {
     if (!p.alive) return null;
     if (!this.everFlew && w.time < 30) return { key: 'Space', text: 'Hold {key} to Fly — the prop needs a moment to spin up' };
     if (w.allFreed) return { key: '▼', text: '{key} Get to the extraction lift' };
+    const left = w.cages.length - w.minersFreed;
+    if (p.pos.distanceTo(w.lift) < 9) {
+      return { key: '!', text: `{key} Lift locked — free ${left} more trapped miner${left === 1 ? '' : 's'} first` };
+    }
     // Dirt blocking the way (below or ahead)?
     const dirs = [new THREE.Vector3(0, -1, 0), aimDir(p.yaw, 0)];
     for (const dir of dirs) {

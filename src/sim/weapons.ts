@@ -5,6 +5,7 @@ import { T } from '../core/tuning';
 import { MAT } from '../terrain/field';
 import { raycast } from '../terrain/query';
 import { aimDir, cameraRig, rightDir, type Rig } from './camera-rig';
+import { WEAPONS, type WeaponDef } from './weapon-defs';
 import type { World } from './world';
 
 export interface Dynamite {
@@ -43,7 +44,9 @@ export function throwVelocity(world: World, out = new Vector3()): Vector3 {
 
 export function updateWeapons(world: World, input: InputFrame, dt: number) {
   const p = world.player;
-  p.fireCd = Math.max(0, p.fireCd - dt);
+  p.fireCd -= dt;
+  // Only bank leftover time while the trigger is held (keeps cadence exact, not frame-quantized)
+  if (!input.fire || !p.alive) p.fireCd = Math.max(0, p.fireCd);
 
   if (!p.alive) {
     p.aimingThrow = false;
@@ -51,29 +54,12 @@ export function updateWeapons(world: World, input: InputFrame, dt: number) {
     return;
   }
 
-  // Reload
-  if (p.reloadT > 0) {
-    p.reloadT -= dt;
-    if (p.reloadT <= 0) {
-      const need = T.gunMag - p.ammo;
-      const take = Math.min(need, p.reserve);
-      p.ammo += take;
-      p.reserve -= take;
-      p.reloadT = 0;
-    }
-  } else if ((input.reload && p.ammo < T.gunMag) || p.ammo === 0) {
-    if (p.reserve > 0) {
-      p.reloadT = T.gunReload;
-      world.emit({ type: 'reload' });
-    }
-  }
-
-  // Fire (hold for semi-auto at fixed interval)
-  if (input.fire && p.fireCd <= 0 && p.reloadT <= 0 && p.ammo > 0) {
-    p.fireCd = T.gunFireInterval;
-    p.ammo--;
+  // Fire: hold the trigger for a fixed cadence. No ammo, no reloads.
+  const wep = WEAPONS[p.weapon];
+  if (input.fire && p.fireCd <= 0) {
+    p.fireCd += wep.interval / world.mods.fireRateMul;
     p.firingFx = 1;
-    fireHitscan(world);
+    fireHitscan(world, wep);
   }
 
   // Dynamite: hold to aim, release to throw
@@ -84,7 +70,7 @@ export function updateWeapons(world: World, input: InputFrame, dt: number) {
       id: world.nextId++,
       pos: handPos(world),
       vel: throwVelocity(world),
-      fuse: T.dynamiteFuse,
+      fuse: world.mods.fuse,
       spin: 0,
       resting: false,
     };
@@ -94,7 +80,7 @@ export function updateWeapons(world: World, input: InputFrame, dt: number) {
   p.throwHeldPrev = input.throwHeld;
 }
 
-function fireHitscan(world: World) {
+function fireHitscan(world: World, wep: WeaponDef) {
   const p = world.player;
   cameraRig(world.field, p.pos, p.yaw, p.pitch, rig);
   // Start the ray at the player's depth so we never hit things behind the hero
@@ -102,7 +88,7 @@ function fireHitscan(world: World) {
   const t0 = Math.max(0, rig.pivot.clone().sub(rig.cam).dot(rig.dir));
   start.addScaledVector(rig.dir, t0);
 
-  const range = T.gunRange;
+  const range = wep.range;
   const tHit = raycast(world.field, start, rig.dir, range);
   let best = tHit ? tHit.dist : range;
   let target: (typeof world.enemies)[number] | null = null;
@@ -123,26 +109,26 @@ function fireHitscan(world: World) {
   seg.normalize();
   const block = raycast(world.field, from, seg, Math.max(0, segLen - 0.2));
   if (block) {
-    hitTerrain(world, from, block.point, block.normal, block.material);
+    hitTerrain(world, from, block.point, block.normal, block.material, wep);
     return;
   }
   if (target) {
-    target.hurt(T.gunDamage, from, world.enemyCtx);
+    target.hurt(wep.damage * world.mods.damageMul, from, world.enemyCtx);
     p.hitMarker = 0.15;
     world.emit({ type: 'shot', from: v(from), to: v(aimPoint), hit: 'enemy' });
     world.emit({ type: 'impact', pos: v(aimPoint), normal: v(seg.clone().multiplyScalar(-1)), kind: 'flesh' });
   } else if (tHit) {
-    hitTerrain(world, from, tHit.point, tHit.normal, tHit.material);
+    hitTerrain(world, from, tHit.point, tHit.normal, tHit.material, wep);
   } else {
     world.emit({ type: 'shot', from: v(from), to: v(aimPoint), hit: 'none' });
   }
 }
 
-function hitTerrain(world: World, from: Vector3, point: Vector3, normal: Vector3, material: number) {
+function hitTerrain(world: World, from: Vector3, point: Vector3, normal: Vector3, material: number, wep: WeaponDef) {
   world.emit({ type: 'shot', from: v(from), to: v(point), hit: 'terrain' });
   world.emit({ type: 'impact', pos: v(point), normal: v(normal), kind: 'terrain' });
-  if (material === MAT.DIRT) {
-    world.carve(point.clone().addScaledVector(normal, -0.35), T.gunChipRadius, [MAT.DIRT]);
+  if (material === MAT.DIRT && wep.chipRadius > 0) {
+    world.carve(point.clone().addScaledVector(normal, -0.35), wep.chipRadius, [MAT.DIRT]);
   }
 }
 
@@ -193,6 +179,6 @@ export function updateDynamites(world: World, dt: number) {
   const boom = world.dynamites.filter((d) => d.fuse <= 0);
   if (boom.length) {
     world.dynamites = world.dynamites.filter((d) => d.fuse > 0);
-    for (const d of boom) world.detonate(d.pos, T.dynamiteRadius);
+    for (const d of boom) world.detonate(d.pos, world.mods.blastRadius);
   }
 }

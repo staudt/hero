@@ -18,7 +18,6 @@ const EVENTS: GameEvent[] = [
   { type: 'rescue', index: 0, pos: P },
   { type: 'pickup', kind: 'dynamite', pos: P },
   { type: 'playerHurt', amount: 1, from: P },
-  { type: 'reload' },
   { type: 'wave', level: 1, count: 3 },
 ];
 
